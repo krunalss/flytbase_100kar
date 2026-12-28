@@ -1,0 +1,45 @@
+frame,time,description
+1,2026-12-21T08:00:00,"Main gate closed, no people or vehicles"
+2,2026-12-21T08:01:00,"Garage doors shut, nobody around"
+3,2026-12-21T08:02:00,White delivery van entering through the main gate
+4,2026-12-21T08:03:00,Silver sedan parked in the parking lot
+5,2026-12-21T08:04:00,White delivery van parked at the garage
+6,2026-12-21T08:06:00,Worker in yellow vest unloading boxes from the white delivery van at the garage
+7,2026-12-21T12:00:00,"Main gate closed, no activity"
+8,2026-12-21T12:02:00,"Silver sedan parked, two people walking past it"
+9,2026-12-21T12:04:00,"White delivery van parked at the garage, nobody around"
+10,2026-12-21T17:00:00,White delivery van leaving through the main gate
+11,2026-12-21T17:02:00,Silver sedan still parked in the parking lot
+12,2026-12-21T17:04:00,"Back fence intact, no people"
+13,2026-12-21T22:30:00,Security guard walking along the back fence
+14,2026-12-21T22:32:00,"Main gate closed, no people or vehicles"
+15,2026-12-22T00:00:00,Person in dark hoodie standing at the main gate
+16,2026-12-22T00:00:20,Person in dark hoodie still standing at the main gate
+17,2026-12-22T00:00:40,Person in dark hoodie looking through the main gate
+18,2026-12-22T00:01:00,Person in dark hoodie standing at the main gate
+19,2026-12-22T00:01:20,Person in dark hoodie walking away from the main gate
+20,2026-12-22T00:03:00,Person in dark hoodie climbing over the back fence
+21,2026-12-22T00:05:00,"Back fence clear, nobody around"
+22,2026-12-22T08:00:00,"Main gate closed, no activity"
+23,2026-12-22T08:02:00,Silver sedan parked in the parking lot
+24,2026-12-22T09:10:00,Blue Ford F150 entering through the main gate
+25,2026-12-22T09:12:00,"Blue Ford F150 parked at the garage, worker in yellow vest loading tools"
+26,2026-12-22T10:30:00,Blue Ford F150 leaving through the main gate
+27,2026-12-22T11:58:00,Blue Ford F150 entering through the main gate
+28,2026-12-22T12:00:00,Blue Ford F150 parked at the garage
+29,2026-12-22T12:02:00,"Silver sedan parked, two people walking past it"
+30,2026-12-22T14:15:00,Blue Ford F150 leaving through the main gate
+31,2026-12-22T18:05:00,Red hatchback entering through the main gate
+32,2026-12-22T18:06:30,Red hatchback leaving through the main gate
+33,2026-12-22T19:10:00,Red hatchback entering through the main gate
+34,2026-12-22T19:11:00,Red hatchback driving slowly past the silver sedan
+35,2026-12-22T19:12:30,Red hatchback leaving through the main gate
+36,2026-12-22T20:20:00,Red hatchback entering through the main gate
+37,2026-12-22T20:21:30,Red hatchback leaving through the main gate
+38,2026-12-22T22:28:00,"Main gate closed, no people or vehicles"
+39,2026-12-22T22:34:00,Silver sedan parked with its lights off
+40,2026-12-22T22:40:00,"Back fence intact, nobody around"
+41,2026-12-22T22:45:00,Grey van parked at the garage with its lights off
+42,2026-12-22T22:45:30,Two people loading boxes into the grey van at the garage
+43,2026-12-22T22:46:10,Two people closing the doors of the grey van
+44,2026-12-22T22:48:00,"Drone landing at the dock, nobody around"
