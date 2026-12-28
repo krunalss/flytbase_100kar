@@ -1,29 +1,19 @@
 """The whole simulated patrol, start to finish."""
 
 import importlib.util
+from datetime import date
 
-import pytest
 from helpers import SETTINGS
 
-from drone_agent.agent import SecurityAgent
-from drone_agent.feeds import merge, read_frames, read_telemetry
+from drone_agent.changes import compare
+from drone_agent.feeds import read_frames
 from drone_agent.settings import ROOT
-from drone_agent.store import Store
 
 DATA = ROOT / "data" / "simulated"
 
 
-@pytest.fixture(scope="module")
-def store():
-    store = Store()
-    feed = merge(read_telemetry(DATA / "telemetry.csv"), read_frames(DATA / "frames.csv"))
-    for _ in SecurityAgent(SETTINGS, store).run(feed):
-        pass
-    return store
-
-
-def test_the_alerts_are_exactly_these(store):
-    assert [alert["text"] for alert in store.alerts()] == [
+def test_the_alerts_are_exactly_these(patrol_store):
+    assert [alert["text"] for alert in patrol_store.alerts()] == [
         "Person loitering at main gate, 00:01.",
         "Person climbing back fence, 00:03.",
         "Red hatchback entered 3 times today, 20:20.",
@@ -32,21 +22,33 @@ def test_the_alerts_are_exactly_these(store):
     ]
 
 
-def test_every_frame_is_indexed_with_a_known_zone(store):
-    frames = store.frames()
+def test_every_frame_is_indexed_with_a_known_zone(patrol_store):
+    frames = patrol_store.frames()
     assert len(frames) == len(read_frames(DATA / "frames.csv"))
     assert all(SETTINGS.zone(frame["zone"]) for frame in frames)
 
 
-def test_the_drone_was_where_the_frame_says(store):
-    for frame in store.frames():
+def test_the_drone_was_where_the_frame_says(patrol_store):
+    for frame in patrol_store.frames():
         named = {item["zone"] for item in frame["objects"]}
         assert named <= {frame["zone"]}, frame["description"]
 
 
-def test_the_f150_is_in_the_log_at_noon(store):
-    log = [event["text"] for event in store.events(object="truck")]
+def test_the_f150_is_in_the_log_at_noon(patrol_store):
+    log = [event["text"] for event in patrol_store.events(object="truck")]
     assert "Blue Ford F150 spotted at garage, 12:00." in log
+
+
+def test_what_changed_since_the_day_before(patrol_store):
+    changes = compare(patrol_store, date(2026, 12, 22))
+    assert [car["label"] for car in changes.new] == ["Blue Ford F150", "Red hatchback", "Grey van"]
+    assert [car["label"] for car in changes.still_here] == ["Silver sedan"]
+    assert [car["label"] for car in changes.not_seen] == ["White delivery van"]
+    assert changes.text.endswith("Alerts: 5, up from 0.")
+
+
+def test_the_first_day_has_nothing_to_compare_with(patrol_store):
+    assert "first day on record" in compare(patrol_store, date(2026, 12, 21)).text
 
 
 def test_the_data_files_match_the_script_that_makes_them(tmp_path):
