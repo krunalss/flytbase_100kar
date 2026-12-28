@@ -41,10 +41,6 @@ const moment = (text) => `${dayName(when(text))}, ${clock(text)}`;
 const inDay = (item) => day === "all" || item.time.startsWith(day);
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
-/** The frame that raised an alert. A drone alert has none, so take the first one after it. */
-const frameOf = (alert) =>
-  alert.frames[0] ?? (patrol.frames.find((frame) => frame.time >= alert.time) ?? patrol.frames.at(-1)).id;
-
 function isNight(time) {
   const [start, end] = patrol.night;
   const now = clock(time);
@@ -56,6 +52,9 @@ async function get(path, options) {
   if (!reply.ok) throw new Error(`The server answered ${reply.status}`);
   return reply.json();
 }
+
+const post = (path, body) =>
+  get(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 function tip(node, text) {
   const show = () => {
@@ -100,6 +99,7 @@ async function openPatrol(chosen, patrols) {
   );
   drawMap();
   openFilters();
+  openTries();
   openDay("all");
   $("status").hidden = true;
   $("page").hidden = false;
@@ -135,7 +135,7 @@ function openDay(chosen) {
   listAlerts(alerts);
   listEvents();
   findFrames();
-  const first = alerts.length ? frameOf(alerts[0]) : 0;
+  const first = alerts[0]?.frame_id;
   show(frames.find((frame) => frame.id === first) ?? frames[0]);
   if (!$("page").hidden) drawChart();
 }
@@ -161,7 +161,7 @@ function show(frame) {
       make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: value })),
     ),
   );
-  explain(frame);
+  $("steps").replaceChildren(...stepList(frame.steps, patrol.alerts.filter((alert) => alert.frame_id === frame.id)));
   moveMap(frame);
   chart?.moveTo(when(frame.time));
   const now = when(frame.time);
@@ -171,38 +171,18 @@ function show(frame) {
     node.setAttribute("aria-current", node.dataset.frames.split(" ").includes(String(frame.id)));
 }
 
-/** What the agent did with this frame: see, remember, report. */
-function explain(frame) {
-  const alerts = patrol.alerts.filter((alert) => frameOf(alert) === frame.id);
-  const steps = {
-    Sees: frame.objects.map((it) => `${it.label}${it.activity ? `, ${it.activity}` : ""}`),
-    Remembers: frame.objects.map((it) => recall(it, frame)),
-    Reports: patrol.events.filter((event) => event.frame_id === frame.id).map((event) => event.text),
-  };
-  const empty = { Sees: "No people or vehicles", Remembers: "Nothing to look up", Reports: "Nothing new to log" };
-  $("steps").replaceChildren(
-    ...Object.entries(steps).map(([label, lines]) => {
-      const list = lines.slice(0, 3).map((line) => make("dd", { textContent: line }));
-      if (lines.length > 3) list.push(make("dd", { className: "quiet" }, `and ${lines.length - 3} more`));
-      if (label === "Reports")
-        list.push(...alerts.map((it) => make("dd", { className: "warn", innerHTML: badge(it.severity) }, it.text)));
-      if (!list.length) list.push(make("dd", { className: "quiet", textContent: empty[label] }));
-      return make("div", {}, make("dt", { textContent: label }), ...list);
-    }),
-  );
-}
-
-/** What memory knew about an object when this frame came in. */
-function recall(object, frame) {
-  const before = patrol.frames.filter(
-    (it) => it.id < frame.id && it.objects.some((seen) => seen.card_id === object.card_id),
-  );
-  if (!before.length) return `${object.label}: never seen before, new card`;
-  const last = before.at(-1);
-  const today = last.time.slice(0, 10) === frame.time.slice(0, 10);
-  const seen = `last seen at ${last.zone}, ${today ? clock(last.time) : moment(last.time)}`;
-  const known = object.matched_on === "no details" ? "matched by place and time only" : `known by ${object.matched_on}`;
-  return `${object.label}: ${known}, ${seen}`;
+/** What the agent did with a frame: it sees, remembers and reports. */
+function stepList(steps, alerts) {
+  const titles = { sees: "Sees", remembers: "Remembers", reports: "Reports" };
+  const empty = { sees: "No people or vehicles", remembers: "Nothing to look up", reports: "Nothing new to log" };
+  return Object.entries(titles).map(([key, title]) => {
+    const lines = steps[key].slice(0, 3).map((line) => make("dd", { textContent: line }));
+    if (steps[key].length > 3) lines.push(make("dd", { className: "quiet" }, `and ${steps[key].length - 3} more`));
+    if (key === "reports")
+      lines.push(...alerts.map((it) => make("dd", { className: "warn", innerHTML: badge(it.severity) }, it.text)));
+    if (!lines.length) lines.push(make("dd", { className: "quiet", textContent: empty[key] }));
+    return make("div", {}, make("dt", { textContent: title }), ...lines);
+  });
 }
 
 /** Open a frame from anywhere on the page, also when it belongs to another day. */
@@ -216,9 +196,9 @@ function jump(id) {
 }
 
 /** The frame as a picture: real footage with its boxes, or a drawing of the sentence. */
-function view(frame) {
+function view(frame, known = cards) {
   const holder = document.createElement("template");
-  holder.innerHTML = picture(frame, cards, isNight(frame.time));
+  holder.innerHTML = picture(frame, known, isNight(frame.time));
   return holder.content;
 }
 
@@ -306,8 +286,8 @@ function remembered(frame) {
 function listAlerts(alerts) {
   $("marks").replaceChildren(
     ...alerts.map((alert) => {
-      const place = frames.findIndex((frame) => frame.id === frameOf(alert));
-      const mark = make("button", { type: "button", innerHTML: badge(alert.severity), onclick: () => jump(frameOf(alert)) });
+      const place = frames.findIndex((frame) => frame.id === alert.frame_id);
+      const mark = make("button", { type: "button", innerHTML: badge(alert.severity), onclick: () => jump(alert.frame_id) });
       mark.style.left = `${(place / Math.max(frames.length - 1, 1)) * 100}%`;
       mark.setAttribute("aria-label", alert.text);
       tip(mark, alert.text);
@@ -319,22 +299,20 @@ function listAlerts(alerts) {
 }
 
 function alertCard(alert) {
+  const card = make("button", { type: "button", className: "alert", onclick: () => jump(alert.frame_id) }, ...aboutAlert(alert));
+  card.dataset.time = when(alert.time);
+  card.dataset.frames = [alert.frame_id, ...alert.frames].join(" ");
+  return card;
+}
+
+function aboutAlert(alert) {
   const title = make("h3", { innerHTML: badge(alert.severity) }, make("span", { textContent: alert.text }));
   const about = [capital(alert.severity), alert.rule, dayName(when(alert.time))].join(" · ");
   const details = { "Do next": alert.recommendation, Why: alert.reason, "From memory": alert.context };
   const list = Object.entries(details)
     .filter(([, text]) => text)
     .map(([label, text]) => make("div", {}, make("dt", { textContent: label }), make("dd", { textContent: text })));
-  const card = make(
-    "button",
-    { type: "button", className: "alert", onclick: () => jump(frameOf(alert)) },
-    title,
-    make("span", { className: "meta", textContent: about }),
-    make("dl", {}, ...list),
-  );
-  card.dataset.time = when(alert.time);
-  card.dataset.frames = [frameOf(alert), ...alert.frames].join(" ");
-  return card;
+  return [title, make("span", { className: "meta", textContent: about }), make("dl", {}, ...list)];
 }
 
 function listEvents() {
@@ -377,7 +355,7 @@ function drawChart() {
   for (const alert of patrol.alerts.filter(inDay)) {
     const label = cards.get(alert.card_id)?.label;
     const row = rows.get(label === "Person" ? "Other people" : label) ?? drone;
-    row.marks.push({ at: when(alert.time), icon: badge(alert.severity), text: alert.text, pick: () => jump(frameOf(alert)) });
+    row.marks.push({ at: when(alert.time), icon: badge(alert.severity), text: alert.text, pick: () => jump(alert.frame_id) });
   }
   const order = ["vehicle", "person"];
   const sorted = [...rows.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.name === "Other people") - (b.name === "Other people"));
@@ -440,11 +418,7 @@ async function ask(text) {
   $("answer").classList.add("waiting");
   if (!$("answer").childElementCount) $("answer").replaceChildren(make("p", { className: "text" }, "Looking through the frames…"));
   try {
-    const answer = await get(`/${name}/ask`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
+    const answer = await post(`/${name}/ask`, { text });
     const source =
       answer.written_by === "index"
         ? `Read straight from the index${answer.query ? `: ${answer.query}` : ""}`
@@ -460,6 +434,44 @@ async function ask(text) {
     $("answer").replaceChildren(make("p", { className: "text" }, "The question did not reach the server. Please try again."));
   }
   $("answer").classList.remove("waiting");
+}
+
+// --- a visitor's own frames --------------------------------------------------
+
+let tries = []; // everything shown so far, because the server keeps nothing
+
+function openTries() {
+  const zones = patrol.zones.map((zone) => make("option", { value: zone.name, textContent: capital(zone.name) }));
+  $("try").elements.zone.replaceChildren(...zones);
+  $("tries").replaceChildren(
+    ...patrol.tries.map(([time, zone, text]) =>
+      make("button", { type: "button", onclick: () => tryFrame({ time, zone, text }) }, `${time} ${text}`),
+    ),
+  );
+  document.querySelector(".try").hidden = !patrol.tries.length;
+  forgetTries();
+}
+
+function forgetTries() {
+  tries = [];
+  $("tried").replaceChildren();
+  $("forget").hidden = true;
+}
+
+async function tryFrame(frame) {
+  for (const [field, value] of Object.entries(frame)) $("try").elements[field].value = value;
+  tries.push(frame);
+  const result = await post(`/${name}/try`, tries.slice(-20));
+  const known = new Map(result.cards.map((card) => [card.id, card]));
+  const alerts = result.alerts.map((alert) => {
+    const box = make("div", { className: "alert" }, ...aboutAlert(alert));
+    box.setAttribute("aria-current", "true");
+    return box;
+  });
+  const title = make("h3", { textContent: frame.text }, make("small", { textContent: `${moment(result.frame.time)} · ${frame.zone}` }));
+  const story = make("div", {}, title, make("dl", { className: "steps" }, ...stepList(result.frame.steps, [])), ...alerts);
+  $("tried").prepend(make("li", {}, make("span", { className: "shot" }, view(result.frame, known)), story));
+  $("forget").hidden = false;
 }
 
 // --- frame index -----------------------------------------------------------
@@ -526,6 +538,11 @@ $("ask").addEventListener("submit", (event) => {
   event.preventDefault();
   ask(event.target.elements.question.value.trim());
 });
+$("try").addEventListener("submit", (event) => {
+  event.preventDefault();
+  tryFrame(Object.fromEntries(new FormData(event.target)));
+});
+$("forget").addEventListener("click", forgetTries);
 $("search").addEventListener("submit", (event) => event.preventDefault());
 let typing;
 $("search").addEventListener("input", (event) => {

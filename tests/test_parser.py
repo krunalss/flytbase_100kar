@@ -53,3 +53,11 @@ def test_objects_joined_by_and_share_the_activity():
 def test_model_tells_us_the_type():
     (seen,) = parse("Blue Ford F150 at the garage")
     assert (seen.type, seen.colour, seen.model) == ("truck", "blue", "Ford F150")
+
+
+@pytest.mark.parametrize(
+    ("sentence", "count"),
+    [("12 cars", 12), ("Two dark cars", 2), ("At 10 pm a car", 1), ("12:00 car", 1)],
+)
+def test_numbers_count_objects_but_times_do_not(sentence, count):
+    assert len(parse(sentence)) == count

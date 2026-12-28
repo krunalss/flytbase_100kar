@@ -21,13 +21,14 @@ import time
 from collections import defaultdict, deque
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from gradio import Error, Server
 from PIL import Image
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from drone_agent.ai import Groq
 from drone_agent.changes import whole_day
@@ -37,6 +38,7 @@ from drone_agent.questions import Analyst
 from drone_agent.search import FrameSearch, load_embedder
 from drone_agent.snapshot import take_snapshot
 from drone_agent.store import Store
+from drone_agent.tryout import NewFrame, try_frames
 
 DASHBOARD = Path(__file__).parent / "dashboard"
 QUESTIONS_PER_HOUR = 20  # with AI, for each visitor, so nobody uses up the free limit alone
@@ -50,7 +52,7 @@ class Desk:
     """One patrol, watched by the agent when the server starts and ready for questions."""
 
     def __init__(self, name: str, ai: Groq):
-        patrol = PATROLS[name]
+        self.patrol = patrol = PATROLS[name]
         self.store = Store()
         for _ in patrol.watch(self.store):
             pass
@@ -103,6 +105,17 @@ def ask(name: str, question: Question, request: Request) -> dict:
         "written_by": answer.written_by,
         "query": str(answer.query) if answer.query else "",
     }
+
+
+@app.post("/api/patrols/{name}/try")
+def try_new_frames(
+    name: str, frames: Annotated[list[NewFrame], Field(min_length=1, max_length=20)]
+) -> dict:
+    """What the agent does with frames that a visitor describes. Nothing is kept."""
+    desk = _desk(name)
+    if not all(desk.patrol.settings.zone(frame.zone) for frame in frames):
+        raise HTTPException(422, "There is no such place")
+    return try_frames(desk.patrol, desk.store, frames)
 
 
 @app.api(name="detect")

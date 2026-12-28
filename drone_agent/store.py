@@ -61,6 +61,12 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 
+    def copy(self) -> Store:
+        """A copy in memory, for trying things out without changing this one."""
+        other = Store()
+        self.db.backup(other.db)
+        return other
+
     # --- writing --------------------------------------------------------------
 
     def add_telemetry(self, reading: Telemetry, zone: str | None) -> None:
@@ -225,6 +231,15 @@ class Store:
         if day:
             where.add("date(v.entered_at) = ?", _text(day))
         return self._rows(f"SELECT v.* FROM visits v {where.sql} ORDER BY v.entered_at", where)
+
+    def sighting_before(self, card_id: str, frame_id: int) -> dict | None:
+        """The last time this person or vehicle was seen before the given frame."""
+        rows = self._rows(
+            "SELECT zone, time FROM sightings WHERE card_id = ? AND frame_id < ?"
+            " ORDER BY frame_id DESC LIMIT 1",
+            [card_id, frame_id],
+        )
+        return rows[0] if rows else None
 
     def last_other_zone(self, card_id: str, zone: str, since: datetime) -> dict | None:
         """Where else this person or vehicle was seen since then: its latest zone and time."""

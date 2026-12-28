@@ -18,7 +18,8 @@ class Patrol:
     config: Path
     folder: Path  # holds frames.csv and telemetry.csv
     about: str = ""
-    questions: tuple[str, ...] = ()  # examples to try
+    questions: tuple[str, ...] = ()  # examples to ask
+    tries: tuple[tuple[str, str, str], ...] = ()  # example frames: time, zone and sentence
 
     @property
     def settings(self) -> Settings:
@@ -46,6 +47,12 @@ PATROLS = {
             "Did anyone try to break in?",
             "What was the person in the dark hoodie doing?",
             "Was the grey van here before?",
+        ),
+        tries=(
+            ("00:00", "main gate", "Person in red jacket standing at the main gate"),
+            ("00:01", "main gate", "Person in red jacket still standing at the main gate"),
+            ("12:00", "garage", "Blue Ford F150 parked at the garage"),
+            ("23:30", "garage", "Black pickup truck parked at the garage"),
         ),
     ),
 }
