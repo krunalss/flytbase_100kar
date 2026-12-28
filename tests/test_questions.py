@@ -73,6 +73,11 @@ def test_a_question_about_the_drone_is_answered_from_its_telemetry(ask):
     assert ask("Where was the drone at 22:46?") == (
         "The drone was at the garage, 30 m high, battery at 20 to 24%."
     )
+    at_the_end = "The drone was at the dock, 2 m high, battery at 14%."
+    assert ask("What was the drone's battery at 22:48?") == at_the_end
+    assert ask("Where is the drone now?") == at_the_end
+    assert "2 to 40 m high" in ask("How high did the drone fly?")
+    assert ask("Did the battery run low?").startswith("22 Dec: Drone battery at 19%, 22:46.")
     assert ask("What did the drone see at 22:46?").startswith("1 vehicle: Grey van")
 
 
@@ -144,7 +149,7 @@ def test_groq_answers_from_the_frames_and_facts_it_is_given(analyst):
     (given,) = analyst.ai.asked
     assert "Frame 3, 21 Dec 08:02, main gate: White delivery van entering" in given
     assert "White delivery van, seen 21 Dec 08:02 to 17:00, entered once" in given
-    assert "Drone: 2 to 40 m high, battery at 15 to 99%" in given
+    assert "Drone: 2 to 40 m high, battery at 14 to 98%" in given
 
 
 def test_every_frame_that_groq_names_becomes_evidence(analyst):

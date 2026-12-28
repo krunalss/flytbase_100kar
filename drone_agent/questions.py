@@ -122,6 +122,7 @@ class Analyst:
         frames = self.store.frames(**query.filters)
         if not frames:
             return Answer(f"I found no frames{_place_and_time(query)}.")
+        frames = _pick(frames, query)
         places = join_words([zone for zone in dict.fromkeys(it["zone"] for it in frames) if zone])
         text = f"The drone was at the {places}, {_flight(frames)}."
         return Answer(text, [frame["id"] for frame in frames])
@@ -209,9 +210,9 @@ def _place_and_time(query: Query) -> str:
 
 
 def _flight(frames: list[dict]) -> str:
-    """The height and the battery of the drone: "2 to 40 m high, battery at 15 to 99%"."""
-    height = _range([frame["altitude_m"] for frame in frames])
-    battery = _range([frame["battery_pct"] for frame in frames])
+    """The height and the battery of the drone: "2 to 40 m high, battery at 14 to 98%"."""
+    height = _range([round(it["altitude_m"]) for it in frames if it["altitude_m"] is not None])
+    battery = _range([int(it["battery_pct"]) for it in frames if it["battery_pct"] is not None])
     return ", ".join(
         [
             f"{height} m high" if height else "height not recorded",
@@ -220,10 +221,10 @@ def _flight(frames: list[dict]) -> str:
     )
 
 
-def _range(values: list[float | None]) -> str:
+def _range(values: list[int]) -> str:
     """ "2 to 40", or "8" when all are the same."""
-    known = sorted({round(value) for value in values if value is not None})
-    return " to ".join(str(value) for value in dict.fromkeys(known[:1] + known[-1:]))
+    ends = [min(values), max(values)] if values else []
+    return " to ".join(str(value) for value in dict.fromkeys(ends))
 
 
 def _names(items: list[dict]) -> str:

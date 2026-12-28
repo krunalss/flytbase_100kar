@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from drone_agent.ai import Groq
+from drone_agent.ai import AIUnavailable, Groq
 from drone_agent.models import Detection
 from drone_agent.patrols import PATROLS
 from drone_agent.snapshot import take_snapshot
@@ -83,7 +83,22 @@ def test_one_visitor_cannot_use_up_the_ai_limit(web, monkeypatch):
 
     assert who_answers("Did somebody steal a bicycle?") == "Groq"
     assert who_answers("Did somebody steal a ladder?") == "index"
-    assert who_answers("Did anyone try to break in?") == "Groq"  # saved, so it costs nothing
+    assert who_answers("Did somebody steal a bicycle?") == "Groq"  # saved, so it costs nothing
+
+
+def test_the_examples_show_what_the_ai_wrote_without_a_key(web, monkeypatch):
+    """After a change to the prompts or the data, scripts/save_ai_answers.py has to run again."""
+    pytest.importorskip("wordllama")
+    import app
+
+    def no_key(self, request):
+        raise AIUnavailable("GROQ_API_KEY is not set")
+
+    monkeypatch.setattr(Groq, "_send", no_key)
+    for desk in app.desks.values():
+        assert {it["written_by"] for it in desk.snapshot["summaries"].values()} == {"Groq"}
+        answers = [desk.analyst.ask(question).text for question in desk.patrol.questions]
+        assert [text for text in answers if text.startswith("The closest frames are")] == []
 
 
 def test_the_processor_takes_over_when_no_gpu_is_free(web, monkeypatch):

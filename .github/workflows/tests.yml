@@ -10,12 +10,21 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu-latest, python: "3.12" } # the same as on the Space
+          - { system: ubuntu-latest, python: "3.14" } # without the package for search by meaning
+          - { system: windows-latest, python: "3.13" }
+          - { system: macos-latest, python: "3.13" }
+    runs-on: ${{ matrix.system }}
+    continue-on-error: ${{ matrix.python != '3.12' }} # only the first one can stop a release
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - run: pip install -r requirements.txt pytest ruff
       - run: ruff check .
       - run: ruff format --check .
