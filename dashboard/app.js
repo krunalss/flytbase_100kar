@@ -529,15 +529,20 @@ async function tryFrame(frame) {
 
 // --- a visitor's own picture -------------------------------------------------
 
-/** Send a picture to the detector, which runs on a shared GPU, and show what it found. */
+/** Send a picture to the detector, and show what it found. */
 async function detect(source) {
-  const image = await createImageBitmap(source);
+  const [holder, note] = $("detected").children;
+  $("detected").hidden = false;
+  const image = await createImageBitmap(source).catch(() => null);
+  if (!image) {
+    holder.replaceChildren();
+    note.textContent = "This file does not open as a picture. Please try a JPEG or a PNG.";
+    return;
+  }
   const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
   const canvas = make("canvas", { width: image.width * scale, height: image.height * scale });
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-  const [holder, note] = $("detected").children;
   holder.replaceChildren(canvas);
-  $("detected").hidden = false;
   note.textContent = "Looking at the picture…";
   try {
     const body = JSON.stringify({ data: [canvas.toDataURL("image/jpeg", 0.9).split(",")[1]] });
@@ -550,7 +555,7 @@ async function detect(source) {
     holder.insertAdjacentHTML("beforeend", boxes(objects, (160 * canvas.height) / canvas.width));
     note.textContent = `${text}.`;
   } catch {
-    note.textContent = "The free GPU did not answer. It may be busy, so please try again in a minute.";
+    note.textContent = "The detector did not answer. Please try again in a minute.";
   }
 }
 
@@ -624,7 +629,11 @@ $("try").addEventListener("submit", (event) => {
 });
 $("forget").addEventListener("click", forgetTries);
 $("own-picture").addEventListener("change", (event) => event.target.files[0] && detect(event.target.files[0]));
-$("this-frame").addEventListener("click", () => detect($("picture").querySelector("img")));
+$("this-frame").addEventListener("click", async () => {
+  const shown = $("picture").querySelector("img");
+  await shown.decode(); // on a slow connection it may still be loading
+  detect(shown);
+});
 $("search").addEventListener("submit", (event) => event.preventDefault());
 let typing;
 $("search").addEventListener("input", (event) => {

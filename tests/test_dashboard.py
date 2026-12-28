@@ -1,11 +1,15 @@
 """What the web page gets from the server."""
 
+import base64
+import io
 import re
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from drone_agent.ai import Groq
+from drone_agent.models import Detection
 from drone_agent.patrols import PATROLS
 from drone_agent.snapshot import take_snapshot
 
@@ -80,3 +84,23 @@ def test_one_visitor_cannot_use_up_the_ai_limit(web, monkeypatch):
     assert who_answers("Did somebody steal a bicycle?") == "Groq"
     assert who_answers("Did somebody steal a ladder?") == "index"
     assert who_answers("Did anyone try to break in?") == "Groq"  # saved, so it costs nothing
+
+
+def test_the_processor_takes_over_when_no_gpu_is_free(web, monkeypatch):
+    import app
+
+    class CarDetector:
+        def find(self, picture):
+            return [Detection("vehicle", "car", "car", confidence=0.9, box=(0.1, 0.1, 0.4, 0.3))]
+
+    def no_gpu(picture):
+        raise RuntimeError("You have used up your share of the GPU")
+
+    monkeypatch.setattr(app, "detector", CarDetector())
+    monkeypatch.setattr(app, "spare_detector", CarDetector())
+    monkeypatch.setattr(app, "find_on_gpu", no_gpu)
+    file = io.BytesIO()
+    Image.new("RGB", (64, 48)).save(file, "JPEG")
+    found = app.detect(base64.b64encode(file.getvalue()).decode())
+    assert found["text"] == "1 car"
+    assert found["objects"][0]["label"] == "car 90%"
