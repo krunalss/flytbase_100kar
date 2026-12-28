@@ -17,6 +17,7 @@ class Patrol:
     title: str
     config: Path
     folder: Path  # holds frames.csv and telemetry.csv
+    about: str = ""
     questions: tuple[str, ...] = ()  # examples to try
 
     @property
@@ -35,6 +36,8 @@ PATROLS = {
         title="Simulated patrol",
         config=MAPLE_YARD,
         folder=ROOT / "data" / "simulated",
+        about="Two days at a made-up property. Each frame is a sentence, and the pictures are "
+        "drawn from it.",
         questions=(
             "What objects were in the video?",
             "How many times did the blue Ford F150 enter today?",

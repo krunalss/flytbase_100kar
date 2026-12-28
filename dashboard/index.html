@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Drone security analyst</title>
+    <link rel="icon" href="dashboard/icon.svg" />
+    <link rel="stylesheet" href="dashboard/style.css" />
+    <script type="module" src="dashboard/app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <h1><img src="dashboard/icon.svg" alt="" width="28" height="28" /> Drone security analyst</h1>
+      <a href="https://github.com/krunalss/flytbase_100kar">Code and report</a>
+      <nav id="patrols" class="switch" aria-label="Patrol"></nav>
+      <nav id="days" class="switch" aria-label="Day"></nav>
+    </header>
+
+    <main id="page" hidden>
+      <section class="hero">
+        <div>
+          <h2 id="place"></h2>
+          <p id="summary"></p>
+          <p id="summary-source" class="quiet"></p>
+        </div>
+        <dl id="numbers"></dl>
+      </section>
+
+      <section class="replay card" aria-label="Patrol replay">
+        <figure class="map">
+          <svg id="map" role="img" aria-label="Map of the property with the drone"></svg>
+          <figcaption class="quiet">
+            <span class="key solid"></span>In view now <span class="key ghost"></span>Remembered on site
+          </figcaption>
+        </figure>
+        <figure class="camera">
+          <div id="picture"></div>
+          <figcaption>
+            <p id="camera-note" class="quiet"></p>
+            <p id="sentence"></p>
+            <dl id="readings"></dl>
+          </figcaption>
+        </figure>
+        <div class="player">
+          <button id="play" type="button"></button>
+          <div class="track">
+            <div id="marks"></div>
+            <input id="scrubber" type="range" min="0" value="0" aria-label="Frame" />
+          </div>
+          <output id="moment"></output>
+        </div>
+        <dl id="steps"></dl>
+      </section>
+
+      <section class="alerts" aria-labelledby="alerts-title">
+        <h2 id="alerts-title">Alerts</h2>
+        <div id="alerts"></div>
+      </section>
+
+      <section class="memory card" aria-labelledby="memory-title">
+        <h2 id="memory-title">Property memory</h2>
+        <p class="quiet">
+          One history card for each vehicle and person. A bar runs from the first to the last
+          sighting of a visit.
+        </p>
+        <p id="changes"></p>
+        <div id="chart"></div>
+      </section>
+
+      <section class="ask card" aria-labelledby="ask-title">
+        <h2 id="ask-title">Ask about the video</h2>
+        <form id="ask">
+          <input name="question" type="text" maxlength="300" autocomplete="off" required
+            placeholder="Did anyone try to break in?" aria-label="Your question" />
+          <button type="submit">Ask</button>
+        </form>
+        <div id="examples"></div>
+        <div id="answer" aria-live="polite"></div>
+      </section>
+
+      <section class="log card" aria-labelledby="log-title">
+        <h2 id="log-title">Log</h2>
+        <ol id="log"></ol>
+      </section>
+
+      <section class="index" aria-labelledby="index-title">
+        <h2 id="index-title">Frame index</h2>
+        <form id="search" class="filters">
+          <input name="text" type="search" maxlength="300" placeholder="Search by meaning, such as “parcel delivery”"
+            aria-label="Search by meaning" />
+          <select name="object" aria-label="Object"></select>
+          <select name="zone" aria-label="Place"></select>
+          <output id="found" class="quiet"></output>
+        </form>
+        <div id="frames"></div>
+        <button id="more" class="plain-button" type="button" hidden></button>
+      </section>
+      <p id="about" class="quiet"></p>
+    </main>
+
+    <p id="status" role="status">Loading the patrol…</p>
+    <div id="tip" role="tooltip" hidden></div>
+    <svg width="0" height="0" aria-hidden="true">
+      <defs id="shared"></defs>
+    </svg>
+  </body>
+</html>

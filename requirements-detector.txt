@@ -1,0 +1,5 @@
+# Only for finding people and vehicles in real pictures. These are large downloads.
+torch==2.13.0  # the newest version that Hugging Face lists for its shared GPUs
+torchvision==0.28.0
+transformers>=5,<6
+pillow

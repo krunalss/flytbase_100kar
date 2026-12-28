@@ -31,6 +31,7 @@ class Detection:
     zone: str | None = None  # set when the frame itself names the place
     track: int | None = None  # set by the tracker on real footage
     confidence: float | None = None
+    # Left, top, right and bottom, as parts of the picture from 0 to 1.
     box: tuple[float, float, float, float] | None = None
 
     @property

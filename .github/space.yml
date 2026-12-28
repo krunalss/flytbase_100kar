@@ -1,0 +1,13 @@
+---
+title: Drone Security Agent
+emoji: 🚁
+colorFrom: green
+colorTo: gray
+sdk: gradio
+sdk_version: 6.34.0
+python_version: "3.12"
+app_file: app.py
+pinned: false
+short_description: Drone patrols with a memory, alerts and answers
+---
+

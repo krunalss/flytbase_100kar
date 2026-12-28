@@ -193,6 +193,9 @@ class Store:
         )
         return _with_frame_list(rows)[0] if rows else None
 
+    def telemetry(self) -> list[dict]:
+        return self._rows("SELECT * FROM telemetry ORDER BY time")
+
     def rank_by_words(self, words: list[str]) -> list[int]:
         """Frame ids that contain any of these words, best match first."""
         query = " OR ".join(f'"{word}"' for word in words)
