@@ -629,7 +629,11 @@ $("try").addEventListener("submit", (event) => {
 });
 $("forget").addEventListener("click", forgetTries);
 $("own-picture").addEventListener("change", (event) => event.target.files[0] && detect(event.target.files[0]));
-$("this-frame").addEventListener("click", () => detect($("picture").querySelector("img")));
+$("this-frame").addEventListener("click", async () => {
+  const shown = $("picture").querySelector("img");
+  await shown.decode(); // on a slow connection it may still be loading
+  detect(shown);
+});
 $("search").addEventListener("submit", (event) => event.preventDefault());
 let typing;
 $("search").addEventListener("input", (event) => {
