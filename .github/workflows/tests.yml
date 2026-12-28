@@ -1,4 +1,4 @@
-name: Tests
+name: Test and publish
 
 on:
   push:
@@ -20,3 +20,31 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
+
+  # Copies the project to the live Space. The Space trusts this repository, so no token is stored.
+  publish:
+    needs: tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: publish
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SPACE: krunalss/drone-security-agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install "huggingface_hub>=2,<3"
+      - name: Add what only the Space needs
+        run: |
+          cat .github/space.yml README.md > space-readme && mv space-readme README.md
+          cat requirements-detector.txt >> requirements.txt
+      - name: Publish
+        run: >
+          hf upload "$SPACE" . . --repo-type space --exclude ".git/**" --exclude ".github/**"
+          --delete "*" --commit-message "Publish ${GITHUB_SHA::7}"
+        env:
+          HF_OIDC_RESOURCE: spaces/krunalss/drone-security-agent

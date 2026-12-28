@@ -9,10 +9,20 @@ vehicle, so it can say things that no single frame shows:
 > It entered at 18:05, 19:10 and 20:20. Its longest earlier stay was about 2 min.
 > *Check the visitor list, or ask the driver why they keep coming back.*
 
+![The dashboard: a map of the property, the camera view, the alerts and what the agent remembers](docs/dashboard.jpg)
+
+**Live demo:** https://huggingface.co/spaces/krunalss/drone-security-agent
+
 ## Try it
 
 ```
 pip install -r requirements.txt
+python app.py
+```
+
+This opens the dashboard at http://127.0.0.1:7860. The same agent also works in the terminal:
+
+```
 python -m drone_agent run
 python -m drone_agent show --object truck
 python -m drone_agent ask "Did anyone try to break in?"

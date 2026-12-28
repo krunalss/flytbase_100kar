@@ -13,7 +13,7 @@ def join_words(words: list[str]) -> str:
 
 def count_of(number: int, noun: str) -> str:
     """(1, "person") -> "1 person", (3, "person") -> "3 people"."""
-    plural = "people" if noun == "person" else f"{noun}s"
+    plural = {"person": "people", "bus": "buses"}.get(noun, f"{noun}s")
     return f"{number} {noun if number == 1 else plural}"
 
 
