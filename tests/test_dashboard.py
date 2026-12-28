@@ -29,7 +29,7 @@ def test_the_snapshot_holds_the_whole_patrol(snapshot):
 
 def test_positions_are_in_metres_from_the_dock(snapshot):
     at_the_gate = snapshot["frames"][0]
-    assert (at_the_gate["east"], at_the_gate["north"]) == (-0.4, -62.9)
+    assert (at_the_gate["x"], at_the_gate["y"]) == (-0.4, -62.9)
     assert "lat" not in at_the_gate
 
 

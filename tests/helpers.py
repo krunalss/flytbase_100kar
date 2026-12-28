@@ -27,16 +27,16 @@ class Watch:
             where, description = line.split(" | ")
             clock, zone_name = where.split(" ", 1)
             zone = SETTINGS.zone(zone_name)
-            self.fly(clock, east=sum(zone.east) / 2, north=sum(zone.north) / 2, day=day)
+            self.fly(clock, x=sum(zone.x) / 2, y=sum(zone.y) / 2, day=day)
             result = self.agent.on_frame(Frame(self.next_frame, at(clock, day), description))
             self.alerts += result.alerts
             self.next_frame += 1
         return self
 
     def fly(
-        self, clock: str, *, east=0.0, north=0.0, altitude=30.0, battery=90.0, day: date = DAY
+        self, clock: str, *, x=0.0, y=0.0, altitude=30.0, battery=90.0, day: date = DAY
     ) -> Watch:
-        lat, lon = SETTINGS.gps(east, north)
+        lat, lon = SETTINGS.gps(x, y)
         reading = Telemetry(at(clock, day), lat, lon, altitude, battery)
         self.alerts += self.agent.on_telemetry(reading).alerts
         return self

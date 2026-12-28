@@ -1,4 +1,4 @@
-"""Reads the two recorded feeds and plays them back as one stream."""
+"""Reads the recorded feeds and plays them back as one stream."""
 
 from __future__ import annotations
 
@@ -8,15 +8,43 @@ from collections.abc import Iterable, Iterator
 from datetime import datetime
 from pathlib import Path
 
-from .models import Frame, Telemetry
+from .models import Detection, Frame, Telemetry
 
 
 def read_frames(path: Path | str) -> list[Frame]:
-    """Text frames: one row per frame with its number, time and description."""
+    """One row per frame, with its number, time and description. Real footage also has images."""
     return [
-        Frame(int(row["frame"]), datetime.fromisoformat(row["time"]), row["description"])
+        Frame(
+            id=int(row["frame"]),
+            time=datetime.fromisoformat(row["time"]),
+            description=row["description"],
+            image=row.get("image") or None,
+            described_by=row.get("described_by") or None,
+        )
         for row in _rows(path)
     ]
+
+
+def add_detections(frames: list[Frame], path: Path | str) -> None:
+    """Real footage: give each frame what the detector and the tracker found in it."""
+    found = {frame.id: [] for frame in frames}
+    for row in _rows(path):
+        found[int(row["frame"])].append(
+            Detection(
+                kind="person" if row["type"] == "person" else "vehicle",
+                type=row["type"],
+                name=row["name"],
+                colour=row["colour"] or None,
+                clothing=row["clothing"] or None,
+                activity=row["activity"],
+                track=int(row["track"]),
+                confidence=float(row["confidence"]),
+                box=tuple(float(row[side]) for side in ("left", "top", "right", "bottom")),
+                spot=(float(row["x"]), float(row["y"])),
+            )
+        )
+    for frame in frames:
+        frame.detections = found[frame.id]
 
 
 def read_telemetry(path: Path | str) -> list[Telemetry]:
@@ -27,6 +55,7 @@ def read_telemetry(path: Path | str) -> list[Telemetry]:
             lon=float(row["lon"]),
             altitude_m=float(row["altitude_m"]),
             battery_pct=float(row["battery_pct"]) if row.get("battery_pct") else None,
+            heading=float(row["heading"]) if row.get("heading") else None,
         )
         for row in _rows(path)
     ]

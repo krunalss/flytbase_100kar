@@ -8,7 +8,7 @@ const STEPS = [10_000, 30_000, 60_000, 300_000, 900_000, HOUR, 3 * HOUR, 6 * HOU
 
 /** Times have no time zone, so read them as they are written. */
 export const when = (text) => Date.parse(`${text}Z`);
-const clock = (moment) => new Date(moment).toISOString().slice(11, 16);
+const clock = (moment, seconds) => new Date(moment).toISOString().slice(11, seconds ? 19 : 16);
 export const dayName = (moment) =>
   new Date(moment).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -27,12 +27,15 @@ export function memoryChart({ rows, from, to, night, width, tip }) {
     const band = { x: x(inside(start)), y: AXIS, width: x(inside(end)) - x(inside(start)), height };
     chart.append(svg("rect", { class: "night", ...band }));
   }
-  for (const moment of ticks(from, to, width / 74)) {
+  const marks = ticks(from, to, width / 74);
+  const seconds = marks[1] - marks[0] < 60_000;
+  for (const moment of marks) {
     const midnight = moment % (24 * HOUR) === 0;
     chart.append(svg("line", { class: "grid", x1: x(moment), x2: x(moment), y1: AXIS, y2: height }));
     if (moment === to) continue; // the next day begins here, and it is not on the chart
-    const label = midnight ? dayName(moment) : clock(moment);
-    chart.append(svg("text", { x: x(moment), y: 18, "text-anchor": "middle" }, label));
+    const label = midnight ? dayName(moment) : clock(moment, seconds);
+    const anchor = x(moment) > width - 30 ? "end" : "middle";
+    chart.append(svg("text", { x: x(moment), y: 18, "text-anchor": anchor }, label));
   }
 
   rows.forEach((row, i) => {

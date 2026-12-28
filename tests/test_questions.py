@@ -43,7 +43,7 @@ def ask(analyst):
 
 def test_what_objects_were_in_the_video(ask):
     text = ask("What objects were in the video?")
-    assert text.startswith("5 vehicles: White delivery van, Silver sedan, Blue Ford F150")
+    assert text.startswith("5 vehicles: white delivery van, silver sedan, blue Ford F150")
     assert "10 people" in text
 
 
@@ -126,6 +126,17 @@ def test_every_frame_that_groq_names_becomes_evidence(analyst):
     assert analyst.ask("Was there a delivery?").frames == [3, 5, 6, 9, 10]
 
 
+def test_times_and_dates_are_not_mistaken_for_frames(analyst):
+    analyst.ai = FakeGroq("It came at the gate (frame 3, 08:02) and left (frame 10, 21 Dec 17:00).")
+    assert analyst.ask("Was there a delivery?").frames == [3, 10]
+
+
+def test_groq_can_point_to_the_frame_of_a_log_line(analyst):
+    analyst.ai = FakeGroq("The hatchback came first (frame 27).")
+    answer = analyst.ask("Was there a delivery?")
+    assert (answer.written_by, answer.frames) == ("Groq", [27])
+
+
 @pytest.mark.parametrize("made_up", ["Yes, see frame 999.", "Yes, a van came at 03:33."])
 def test_answer_with_a_made_up_frame_or_time_is_rejected(analyst, made_up):
     analyst.ai = FakeGroq(made_up)
@@ -143,7 +154,7 @@ def test_groq_is_not_asked_when_the_index_can_answer(analyst):
 
 def test_summary_without_ai_names_the_worst_alerts(patrol_store):
     summary = summarise(patrol_store, "Maple Yard")
-    assert summary.written_by == "built-in"
+    assert summary.written_by == "index"
     assert summary.text.startswith("The drone saw 5 vehicles and 10 people at Maple Yard")
     assert "Person loitering at main gate, 00:01" in summary.text
 
@@ -157,4 +168,4 @@ def test_summary_by_groq_is_used_when_it_fits_the_facts(patrol_store):
     "bad", ["Someone broke in at 03:33.", "First sentence. Second sentence.", "word " * 80 + "."]
 )
 def test_summary_by_groq_is_dropped_when_it_does_not(patrol_store, bad):
-    assert summarise(patrol_store, "Maple Yard", FakeGroq(bad)).written_by == "built-in"
+    assert summarise(patrol_store, "Maple Yard", FakeGroq(bad)).written_by == "index"

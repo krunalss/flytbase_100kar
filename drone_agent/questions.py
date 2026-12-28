@@ -24,10 +24,12 @@ from .summary import collect_facts, summarise, times_are_known
 from .wording import clock, count_of, day_of, join_words, names, period, times_in_words
 
 LONGEST_LIST = 8
+LONGEST_LOG = 40  # lines of the log that Groq gets
 
 INSTRUCTIONS = """You answer a question about a drone patrol in one or two plain sentences.
-Use only the facts and frames given, copy times exactly as HH:MM, and name the frames you used,
-like "frame 12". If they do not answer the question, say so. Do not guess what people intend."""
+Use only the facts and frames given. The alerts and the log say what matters most. Copy times
+exactly as HH:MM, and name the frames you used, like "frame 12". If the facts do not answer the
+question, say so. Do not guess what people intend."""
 
 
 @dataclass
@@ -63,7 +65,7 @@ class Analyst:
     # --- exact answers --------------------------------------------------------
 
     def _objects(self, query: Query, question: str) -> Answer:
-        found = self.store.objects(**query.filters)
+        found = self.store.objects(activity=query.activity, **query.filters)
         if not found:
             return Answer(f"I found no {_thing(query)}{_place_and_time(query)}.")
         vehicles = [item for item in found if item["kind"] == "vehicle"]
@@ -85,7 +87,10 @@ class Analyst:
             return Answer(f"The log has no {_thing(query)}{action}{_place_and_time(query)}.")
         if query.latest:
             events = events[-1:]
-        if query.kind and not query.latest:
+        if query.kind == "passed":
+            each = join_words([f"{it['label']} ({clock(it['time'])})" for it in events])
+            text = f"{count_of(len(events), query.object or 'vehicle')} passed by: {each}."
+        elif query.kind and not query.latest:
             text = _count_events(events, query.kind)
         else:
             text = _list([f"{day_of(event['time'])}: {event['text']}" for event in events])
@@ -129,21 +134,30 @@ class Analyst:
         }
         if self.ai:
             with suppress(AIUnavailable):
-                return self._answer_with_ai(question, lines)
+                return self._answer_with_ai(question, query, lines)
         if not found:
             return Answer("I found no frames about that.")
         closest = list(lines)[:5]
         return Answer(f"The closest frames are:\n{_list([lines[id] for id in closest])}", closest)
 
-    def _answer_with_ai(self, question: str, frames: dict[int, str]) -> Answer:
-        facts = collect_facts(self.store, self.settings.property_name)
-        content = "\n".join([facts, "", *frames.values(), "", f"Question: {question}"])
+    def _answer_with_ai(self, question: str, query: Query, frames: dict[int, str]) -> Answer:
+        facts = [collect_facts(self.store, self.settings.property_name), "", "Log:"]
+        log = self.store.events(start=query.start, end=query.end, hours=query.hours)[-LONGEST_LOG:]
+        for event in log:
+            facts.append(f"  {day_of(event['time'])}: {event['text']} (frame {event['frame_id']})")
+        content = "\n".join([*facts, "", *frames.values(), "", f"Question: {question}"])
         text = self.ai.ask(INSTRUCTIONS, content)
-        lists = re.findall(r"\bframes? ((?:\d+|[ ,-]|and)+)", text, re.IGNORECASE)
-        named = {int(number) for numbers in lists for number in re.findall(r"\d+", numbers)}
-        if not named <= set(frames) or not times_are_known(text, content):
+        named, given = _frames_named(text), {*frames, *(event["frame_id"] for event in log)}
+        if not named <= given or not times_are_known(text, content):
             raise AIUnavailable("The answer mentions a frame or a time that it was not given")
         return Answer(text, list(named), written_by="Groq")
+
+
+def _frames_named(text: str) -> set[int]:
+    """1, 3 and 4 for "frame 1, 09:18" and "frames 3 and 4, 22 Dec". Times and dates don't count."""
+    text = re.sub(r"\d+:\d\d|\d+ [A-Z][a-z]{2}\b", "", text)
+    lists = re.findall(r"\bframes? ((?:\d+|[ ,-]|and)+)", text, re.IGNORECASE)
+    return {int(number) for numbers in lists for number in re.findall(r"\d+", numbers)}
 
 
 # --- wording ------------------------------------------------------------------

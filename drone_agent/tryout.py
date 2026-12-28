@@ -9,7 +9,7 @@ from .agent import SecurityAgent
 from .explain import explain
 from .models import Frame, Telemetry
 from .patrols import Patrol
-from .snapshot import with_metres
+from .snapshot import on_map
 from .store import Store
 
 
@@ -30,14 +30,14 @@ def try_frames(patrol: Patrol, store: Store, frames: list[NewFrame]) -> dict:
         day = moment.date() + timedelta(days=new.time < moment.time())  # time only moves forward
         moment = datetime.combine(day, new.time)
         zone = settings.zone(new.zone)
-        lat, lon = settings.gps(sum(zone.east) / 2, sum(zone.north) / 2)
+        lat, lon = settings.gps(sum(zone.x) / 2, sum(zone.y) / 2)
         agent.on_telemetry(Telemetry(moment, lat, lon, altitude_m=30, battery_pct=80))
         agent.on_frame(Frame(number, moment, new.text))
     frame = memory.frames()[-1]
     steps = explain(memory, frame)
     seen = {it["card_id"] for it in frame["objects"]}
     return {
-        "frame": with_metres(frame, settings) | {"steps": steps},
+        "frame": on_map(frame, settings) | {"steps": steps},
         "cards": [card for card in memory.cards() if card["id"] in seen],
         "alerts": [alert for alert in memory.alerts() if frame["id"] in alert["frames"]],
     }

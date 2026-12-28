@@ -1,6 +1,7 @@
 // The dashboard. It asks the server for one patrol and shows it; the server does the thinking.
 
 import { dayName, memoryChart, when } from "./chart.js";
+import { boxes, fetchEarly, mark, photo } from "./footage.js";
 import { droneAt, gate, icon, moves, nightLight, picture, property, spotFor } from "./scene.js";
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,7 @@ const arrow = (path) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="n
 const EVENT = {
   entered: arrow("M2 8h8M7 5l3 3-3 3M10 2.5h3.5v11H10"),
   left: arrow("M6 8h8M11 5l3 3-3 3M6 2.5H2.5v11H6"),
+  passed: arrow("M1.5 8h13M11 4.5 14.5 8 11 11.5M1.5 4.5h5M1.5 11.5h5"),
   spotted: arrow("M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8ZM8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Z"),
 };
 const FIRST_FRAMES = 20;
@@ -20,6 +22,8 @@ const FIRST_FRAMES = 20;
 let name; // the chosen patrol
 let patrol; // everything the server knows about it
 let cards; // history cards by id
+let unit; // how many steps a metre takes on the map, which is always 200 steps wide
+let short; // a video of less than an hour, so times need seconds
 let day = "all";
 let frames = []; // the frames of the chosen day
 let shown; // the frame in view
@@ -36,14 +40,14 @@ function make(tag, properties = {}, ...children) {
 }
 
 const badge = (severity) => `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">${SEVERITY[severity]}</svg>`;
-const clock = (text) => text.slice(11, 16);
+const clock = (text) => text.slice(11, short ? 19 : 16);
 const moment = (text) => `${dayName(when(text))}, ${clock(text)}`;
 const inDay = (item) => day === "all" || item.time.startsWith(day);
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 function isNight(time) {
   const [start, end] = patrol.night;
-  const now = clock(time);
+  const now = time.slice(11, 16);
   return start <= end ? start <= now && now < end : now >= start || now < end;
 }
 
@@ -87,13 +91,15 @@ function switcher(nav, choices, chosen, pick) {
 
 async function openPatrol(chosen, patrols) {
   name = chosen;
+  history.replaceState(null, "", `#${name}`); // so that a link can open this tab
   patrol = await get(`/${name}`);
   cards = new Map(patrol.cards.map((card) => [card.id, card]));
+  short = when(patrol.frames.at(-1).time) - when(patrol.frames[0].time) < 3_600_000;
+  document.body.classList.toggle("real", Boolean(patrol.map));
   if (patrols.length > 1)
     switcher($("patrols"), patrols.map((it) => [it.name, it.title]), name, (it) => openPatrol(it, patrols));
   $("place").textContent = patrol.property;
   $("about").textContent = patrol.about;
-  $("camera-note").textContent = "Drawn from the frame's sentence";
   $("examples").replaceChildren(
     ...patrol.questions.map((text) => make("button", { type: "button", onclick: () => ask(text) }, text)),
   );
@@ -121,7 +127,7 @@ function openDay(chosen) {
   const summary = patrol.summaries[day];
   $("summary").textContent = summary.text;
   $("summary-source").textContent =
-    summary.written_by === "index" ? "Summary written from the index" : `Summary written by ${summary.written_by} from the index`;
+    summary.written_by === "index" ? "Summary put together from the index" : `Summary written by ${summary.written_by} from the index`;
   const seen = new Set(frames.flatMap((frame) => frame.objects.map((object) => object.card_id)));
   const vehicles = [...seen].filter((id) => cards.get(id).kind === "vehicle").length;
   const numbers = { frames: frames.length, events: patrol.events.filter(inDay).length, vehicles, alerts: alerts.length };
@@ -142,6 +148,8 @@ function openDay(chosen) {
 
 // --- replay ----------------------------------------------------------------
 
+const folder = () => `footage/${name}`;
+
 function show(frame) {
   shown = frame;
   const place = frames.indexOf(frame);
@@ -149,12 +157,20 @@ function show(frame) {
   $("scrubber").setAttribute("aria-valuetext", `${moment(frame.time)}, ${frame.zone}`);
   $("moment").textContent = `${moment(frame.time)}`;
   $("picture").replaceChildren(view(frame));
+  $("picture").querySelector("img")?.setAttribute("decoding", "sync"); // no gap between two pictures
+  fetchEarly(frames.slice(place + 1, place + 9), folder());
   $("sentence").textContent = frame.description;
+  $("camera-note").textContent = !frame.image
+    ? "Drawn from the frame's sentence"
+    : frame.described_by
+      ? `Real picture, described by a vision model on ${frame.described_by}`
+      : "Real picture, described from what the detector found";
   const readings = {
     Place: capital(frame.zone),
     Time: frame.time.slice(11),
     Altitude: frame.altitude_m === null ? "Unknown" : `${Math.round(frame.altitude_m)} m`,
-    Battery: frame.battery_pct === null ? "Unknown" : `${Math.floor(frame.battery_pct)}%`,
+    ...(frame.battery_pct !== null && { Battery: `${Math.floor(frame.battery_pct)}%` }),
+    ...(frame.heading !== null && { Heading: `${Math.round(frame.heading)}°` }),
   };
   $("readings").replaceChildren(
     ...Object.entries(readings).map(([label, value]) =>
@@ -198,18 +214,21 @@ function jump(id) {
 /** The frame as a picture: real footage with its boxes, or a drawing of the sentence. */
 function view(frame, known = cards) {
   const holder = document.createElement("template");
-  holder.innerHTML = picture(frame, known, isNight(frame.time));
+  holder.innerHTML = frame.image ? photo(frame, folder()) : picture(frame, known, isNight(frame.time));
   return holder.content;
 }
 
 function play() {
   if (shown === frames.at(-1)) show(frames[0]);
   document.body.classList.add("playing");
-  timer = setInterval(() => {
-    const next = frames[frames.indexOf(shown) + 1];
-    if (next) show(next);
-    else stop();
-  }, 1500);
+  timer = setInterval(
+    () => {
+      const next = frames[frames.indexOf(shown) + 1];
+      if (next) show(next);
+      else stop();
+    },
+    patrol.map ? 250 : 1500, // the real footage has a frame for every second
+  );
   setPlayButton("Pause", "M5 3h4v12H5zM11 3h4v12h-4z");
 }
 
@@ -227,43 +246,71 @@ function setPlayButton(label, shape) {
 
 // --- map -------------------------------------------------------------------
 
+const onMap = ([x, y]) => [x * unit, -y * unit];
+
 function drawMap() {
-  const { east, north } = patrol.area;
-  $("map").setAttribute("viewBox", `${east[0]} ${-north[1]} ${east[1] - east[0]} ${north[1] - north[0]}`);
+  const { x, y } = patrol.area;
+  unit = 200 / (x[1] - x[0]);
+  const place = ({ x, y }) =>
+    `x="${x[0] * unit}" y="${-y[1] * unit}" width="${(x[1] - x[0]) * unit}" height="${(y[1] - y[0]) * unit}"`;
+  $("map").setAttribute("viewBox", `${onMap([x[0], y[1]]).join(" ")} 200 ${(y[1] - y[0]) * unit}`);
+  const ground = patrol.map ? `<image href="${folder()}/${patrol.map}" ${place(patrol.area)}/>` : `<use href="#property"/>`;
   const zones = patrol.zones.map(
-    (zone) => `<rect class="zone" x="${zone.east[0]}" y="${-zone.north[1]}" rx="3"
-      width="${zone.east[1] - zone.east[0]}" height="${zone.north[1] - zone.north[0]}"/>
-      <text x="${zone.east[0] + 3}" y="${-zone.north[0] - 3}"></text>`,
+    (zone) => `<rect class="zone" ${place(zone)} rx="3"/>
+      <text x="${zone.x[0] * unit + 3}" y="${-zone.y[0] * unit - 3}"></text>`,
   );
-  const night = `<rect class="dark" x="${east[0]}" y="${-north[1]}" width="100%" height="100%"/>`;
-  $("map").innerHTML = `<use href="#property"/>${night}${zones.join("")}<g id="map-gate"></g><polyline class="path"/>
-    <rect class="footprint" rx="1.5"/><g id="map-objects"></g><g class="drone"></g>`;
+  $("map").innerHTML = `${ground}<rect class="dark" ${place(patrol.area)}/>${zones.join("")}<g id="map-gate"></g>
+    <polyline class="path"/><rect class="footprint" rx="1.5"/><g id="map-objects"></g><g class="drone"></g>`;
   $("map").querySelectorAll("text").forEach((label, i) => (label.textContent = capital(patrol.zones[i].name)));
 }
 
 function moveMap(frame) {
   const now = when(frame.time);
+  const line = (spots) => spots.map((spot) => onMap(spot).join(",")).join(" ");
   $("map").querySelectorAll(".zone").forEach((zone, i) => zone.classList.toggle("here", patrol.zones[i].name === frame.zone));
   $("map").classList.toggle("night", isNight(frame.time));
   const flight = patrol.path.filter((it) => when(it.time) <= now && when(it.time) > now - 5 * 60_000);
-  $("map").querySelector(".path").setAttribute("points", flight.map((it) => `${it.east},${-it.north}`).join(" "));
+  $("map").querySelector(".path").setAttribute("points", line(flight.map((it) => [it.x, it.y])));
   const alarms = patrol.alerts.filter((alert) => alert.frames.includes(frame.id)).map((alert) => alert.card_id);
   const inView = frame.objects.map((object) => {
     const card = cards.get(object.card_id);
-    const spot = spotFor(card, object.zone, object.activity);
-    const ring = alarms.includes(card.id) ? `<circle class="alarm" cx="${spot[0]}" cy="${-spot[1]}" r="8"/>` : "";
-    return ring + icon(card, spot);
+    const [x, y] = onMap(object.spot ?? spotFor(card, object.zone, object.activity));
+    const ring = alarms.includes(card.id) ? `<circle class="alarm" cx="${x}" cy="${y}" r="8"/>` : "";
+    const walked = card.kind === "person" && object.spot ? `<polyline class="walked" points="${line(steps(card, frame))}"/>` : "";
+    return walked + ring + onTheMap(card, object);
   });
-  $("map-gate").innerHTML = gate(moves(frame));
+  $("map-gate").innerHTML = patrol.map ? "" : gate(moves(frame));
   $("map-objects").innerHTML = `<g class="ghost">${remembered(frame).join("")}</g>${inView.join("")}`;
-  const width = Math.max(1.8 * frame.altitude_m, 24);
-  const box = { x: frame.east - width / 2, y: -frame.north - width * 0.28, width, height: width * 0.56 };
-  for (const [side, value] of Object.entries(box)) $("map").querySelector(".footprint").setAttribute(side, value);
-  $("map").querySelector(".drone").style.transform = `translate(${frame.east}px, ${-frame.north}px)`;
+  const [x, y] = onMap([frame.x, frame.y]);
+  const width = Math.max(patrol.view * frame.altitude_m * unit, 24);
+  const footprint = $("map").querySelector(".footprint");
+  const box = { x: x - width / 2, y: y - width * 0.28, width, height: width * 0.56 };
+  for (const [side, value] of Object.entries(box)) footprint.setAttribute(side, value);
+  footprint.setAttribute("transform", `rotate(${frame.turn ?? 0} ${x} ${y})`);
+  $("map").querySelector(".drone").style.transform = `translate(${x}px, ${y}px)`;
   $("map").querySelector(".drone").innerHTML = droneAt(frame.altitude_m);
 }
 
-/** Vehicles that are on site but not in view, drawn where they were last seen. */
+/** A drawing on the simulated map, or a mark on the photo map, where the real thing already is. */
+function onTheMap(card, object) {
+  if (!object.spot) return icon(card, spotFor(card, object.zone, object.activity));
+  const parked = card.kind === "vehicle" && object.activity === "parked";
+  return mark(card, onMap(parked ? home(card) : object.spot), unit, object.activity === "driving");
+}
+
+/** Where a parked car stands: the middle of all its spots, because a single one can be a metre off. */
+function home(card) {
+  const spots = patrol.frames.flatMap((it) => it.objects).filter((it) => it.card_id === card.id).map((it) => it.spot);
+  return [0, 1].map((side) => spots.map((spot) => spot[side]).sort((a, b) => a - b)[spots.length >> 1]);
+}
+
+/** Where a person walked in the minute before this frame. */
+function steps(card, frame) {
+  const recent = patrol.frames.filter((it) => it.time <= frame.time && when(it.time) > when(frame.time) - 60_000);
+  return recent.flatMap((it) => it.objects).filter((it) => it.card_id === card.id).map((it) => it.spot);
+}
+
+/** Vehicles that are on site but not in view, where they were last seen. */
 function remembered(frame) {
   const inView = new Set(frame.objects.map((object) => object.card_id));
   const onSite = patrol.cards.filter(
@@ -277,7 +324,7 @@ function remembered(frame) {
       .filter((it) => it.time <= frame.time)
       .flatMap((it) => it.objects)
       .findLast((object) => object.card_id === card.id);
-    return icon(card, spotFor(card, last.zone, last.activity));
+    return onTheMap(card, last);
   });
 }
 
@@ -295,6 +342,7 @@ function listAlerts(alerts) {
     }),
   );
   if (!alerts.length) return $("alerts").replaceChildren(make("p", { className: "none card" }, "No alerts on this day."));
+  $("alerts").classList.toggle("few", alerts.length <= 3); // then there is room for all details
   $("alerts").replaceChildren(...alerts.map(alertCard));
 }
 
@@ -343,18 +391,17 @@ function drawChart() {
   const from = whole ? midnight(first) : first - (last - first) * 0.03;
   const to = whole ? midnight(last) + 86_400_000 : last + (last - first) * 0.03;
 
-  const rows = new Map(); // cards with the same name share a row
+  const rows = new Map();
   for (const card of patrol.cards) {
     const bars = barsOf(card).filter((bar) => bar.from <= to && Math.max(bar.to, bar.until) >= from);
     if (!bars.length) continue;
-    const label = card.label === "Person" ? "Other people" : card.label;
-    if (!rows.has(label)) rows.set(label, { name: label, kind: card.kind, bars: [], marks: [] });
-    rows.get(label).bars.push(...bars);
+    const row = rowOf(card);
+    if (!rows.has(row)) rows.set(row, { name: row === card.id ? card.label : row, kind: card.kind, bars: [], marks: [] });
+    rows.get(row).bars.push(...bars);
   }
   const drone = { name: "Drone in the air", kind: "drone", bars: flights().filter((it) => it.from <= to && it.to >= from), marks: [] };
   for (const alert of patrol.alerts.filter(inDay)) {
-    const label = cards.get(alert.card_id)?.label;
-    const row = rows.get(label === "Person" ? "Other people" : label) ?? drone;
+    const row = rows.get(alert.card_id && rowOf(cards.get(alert.card_id))) ?? drone;
     row.marks.push({ at: when(alert.time), icon: badge(alert.severity), text: alert.text, pick: () => jump(alert.frame_id) });
   }
   const order = ["vehicle", "person"];
@@ -376,6 +423,9 @@ function drawChart() {
     ),
   );
 }
+
+/** Each vehicle has its own row. People with the same clothes, or no known clothes, share one. */
+const rowOf = (card) => (card.kind === "vehicle" ? card.id : card.label === "Person" ? "Other people" : card.label);
 
 /** A vehicle has one bar per visit. A person has one bar from the first to the last sighting. */
 function barsOf(card) {
@@ -405,7 +455,7 @@ function flights() {
     else found.push({ from: now, to: now, plain: true });
   }
   return found.map((flight) => {
-    const [start, end] = [flight.from, flight.to].map((it) => new Date(it).toISOString().slice(11, 16));
+    const [start, end] = [flight.from, flight.to].map((it) => clock(new Date(it).toISOString()));
     const frame = patrol.frames.find((it) => when(it.time) >= flight.from);
     return { ...flight, text: `Flight on ${dayName(flight.from)}\n${start} to ${end}`, pick: () => jump(frame.id) };
   });
@@ -424,10 +474,11 @@ async function ask(text) {
         ? `Read straight from the index${answer.query ? `: ${answer.query}` : ""}`
         : `Written by ${answer.written_by} from the frames below`;
     const evidence = answer.frames.map((id) => patrol.frames.find((frame) => frame.id === id));
+    const some = evidence.filter((_, i) => i % Math.ceil(evidence.length / 8) === 0); // spread out
     $("answer").replaceChildren(
       make("h3", { textContent: text }),
       make("p", { className: "text", textContent: answer.text }),
-      make("div", { className: "evidence" }, ...evidence.slice(0, 8).map((frame) => frameCard(frame, false))),
+      make("div", { className: "evidence" }, ...some.map((frame) => frameCard(frame, false))),
       make("p", { className: "quiet", textContent: source }),
     );
   } catch {
@@ -449,6 +500,8 @@ function openTries() {
     ),
   );
   document.querySelector(".try").hidden = !patrol.tries.length;
+  document.querySelector(".detect").hidden = !patrol.map;
+  $("detected").hidden = true;
   forgetTries();
 }
 
@@ -472,6 +525,33 @@ async function tryFrame(frame) {
   const story = make("div", {}, title, make("dl", { className: "steps" }, ...stepList(result.frame.steps, [])), ...alerts);
   $("tried").prepend(make("li", {}, make("span", { className: "shot" }, view(result.frame, known)), story));
   $("forget").hidden = false;
+}
+
+// --- a visitor's own picture -------------------------------------------------
+
+/** Send a picture to the detector, which runs on a shared GPU, and show what it found. */
+async function detect(source) {
+  const image = await createImageBitmap(source);
+  const scale = Math.min(1, 1280 / Math.max(image.width, image.height));
+  const canvas = make("canvas", { width: image.width * scale, height: image.height * scale });
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  const [holder, note] = $("detected").children;
+  holder.replaceChildren(canvas);
+  $("detected").hidden = false;
+  note.textContent = "Looking at the picture…";
+  try {
+    const body = JSON.stringify({ data: [canvas.toDataURL("image/jpeg", 0.9).split(",")[1]] });
+    const headers = { "Content-Type": "application/json" };
+    const call = await (await fetch("gradio_api/call/detect", { method: "POST", headers, body })).json();
+    const reply = await (await fetch(`gradio_api/call/detect/${call.event_id}`)).text();
+    const [, outcome, data] = reply.trim().match(/event: (\w+)\ndata: (.*)$/);
+    if (outcome !== "complete") throw new Error(data);
+    const [{ text, objects }] = JSON.parse(data);
+    holder.insertAdjacentHTML("beforeend", boxes(objects, (160 * canvas.height) / canvas.width));
+    note.textContent = `${text}.`;
+  } catch {
+    note.textContent = "The free GPU did not answer. It may be busy, so please try again in a minute.";
+  }
 }
 
 // --- frame index -----------------------------------------------------------
@@ -543,6 +623,8 @@ $("try").addEventListener("submit", (event) => {
   tryFrame(Object.fromEntries(new FormData(event.target)));
 });
 $("forget").addEventListener("click", forgetTries);
+$("own-picture").addEventListener("change", (event) => event.target.files[0] && detect(event.target.files[0]));
+$("this-frame").addEventListener("click", () => detect($("picture").querySelector("img")));
 $("search").addEventListener("submit", (event) => event.preventDefault());
 let typing;
 $("search").addEventListener("input", (event) => {
@@ -553,7 +635,8 @@ new ResizeObserver(() => !$("page").hidden && drawChart()).observe(document.quer
 
 try {
   const patrols = await get("");
-  await openPatrol(patrols[0].name, patrols);
+  const linked = patrols.find((it) => `#${it.name}` === location.hash);
+  await openPatrol((linked ?? patrols[0]).name, patrols);
 } catch (error) {
   $("status").textContent = `The patrol could not be loaded. ${error.message}`;
 }

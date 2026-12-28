@@ -41,7 +41,7 @@ class SecurityAgent:
 
     def on_telemetry(self, reading: Telemetry) -> Result:
         self.telemetry = reading
-        zone = self.settings.zone_at(reading.lat, reading.lon)
+        zone = self._zone_below(reading)
         self.store.add_telemetry(reading, zone)
         alerts = self.rules.check_drone(reading)
         self.store.commit()
@@ -52,22 +52,28 @@ class SecurityAgent:
         if detections is None:
             detections = parse(frame.description, self.settings.zones)
         reading = self._recent_telemetry(frame.time)
-        drone_zone = self.settings.zone_at(reading.lat, reading.lon) if reading else None
+        drone_zone = self._zone_below(reading) if reading else None
         named_zone = next((seen.zone for seen in detections if seen.zone), None)
         result = Result(frame, drone_zone or named_zone or UNKNOWN_ZONE)
         self.store.add_frame(frame, result.zone, reading)
 
         taken: set[str] = set()
-        for seen in detections:
-            zone = seen.zone or result.zone  # what the frame says beats where the drone is
+        # Whoever is being followed comes first, so that nobody else gets their card.
+        for seen in sorted(detections, key=self.memory.follows, reverse=True):
+            # What the frame says, or where the thing stands, beats where the drone is.
+            spot_zone = self.settings.zone_at(*seen.spot) if seen.spot else None
+            zone = seen.zone or spot_zone or result.zone
             card, event = self.memory.observe(seen, frame, zone, taken)
             result.cards.append(card)
             if event:
                 result.events.append(event)
-            result.alerts += self.rules.check_sighting(card, seen.activity, zone, frame)
+            result.alerts += self.rules.check_sighting(card, seen, frame, reading)
         self.store.add_words(frame.id, _search_text(frame, result.zone, result.cards))
         self.store.commit()
         return result
+
+    def _zone_below(self, reading: Telemetry) -> str | None:
+        return self.settings.zone_at(*self.settings.on_map(reading.lat, reading.lon))
 
     def _recent_telemetry(self, moment: datetime) -> Telemetry | None:
         """The latest reading, unless it is too old to say where this frame was taken."""

@@ -43,10 +43,16 @@ def period(first: str, last: str) -> str:
 
 
 def names(objects: list[dict]) -> str:
-    """ "Worker in yellow vest (2 times), Security guard and 3 without details"."""
-    counts = Counter(item["label"] for item in objects)
-    nameless = counts.pop("Person", 0)
-    found = [f"{name} ({number} times)" if number > 1 else name for name, number in counts.items()]
+    """ "2 white hatchbacks and blue lorry", "worker in yellow vest (2 times)".
+
+    Two people with the same name may be one person who came back, so they are not added up.
+    """
+    counts = Counter((it["kind"], it["label"][0].lower() + it["label"][1:]) for it in objects)
+    nameless = counts.pop(("person", "person"), 0)
+    found = []
+    for (kind, name), number in counts.items():
+        many = count_of(number, name) if kind == "vehicle" else f"{name} ({number} times)"
+        found.append(name if number == 1 else many)
     return join_words(found + [f"{nameless} without details"] * bool(nameless))
 
 

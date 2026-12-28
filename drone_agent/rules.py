@@ -8,8 +8,10 @@ same input always gives the same alerts.
 from __future__ import annotations
 
 from datetime import datetime
+from math import hypot
 
-from .models import Alert, Card, Frame, Telemetry
+from .camera import GroundView
+from .models import Alert, Card, Detection, Frame, Telemetry
 from .settings import Settings
 from .store import Store
 from .wording import clock, join_words
@@ -19,18 +21,23 @@ class Rules:
     def __init__(self, settings: Settings, store: Store):
         self.settings = settings
         self.store = store
+        self.ground = GroundView(settings) if settings.camera else None
 
     def check_sighting(
-        self, card: Card, activity: str | None, zone: str, frame: Frame
+        self, card: Card, seen: Detection, frame: Frame, reading: Telemetry | None = None
     ) -> list[Alert]:
         """Run the security rules for one person or vehicle in one frame."""
-        if card.name in self.settings.authorised:
-            return []
-        now = frame.time
-        if card.kind == "person":
-            found = [self._perimeter(card, activity, zone, now), self._loitering(card, zone, now)]
-        else:
-            found = [self._after_hours(card, zone, now), self._repeat_visitor(card, zone, now)]
+        now, zone = frame.time, card.zone
+        found = []
+        if card.kind == "person" and seen.box and reading and self.ground:
+            found.append(self._above_someone(card, seen, reading))
+        if card.name not in self.settings.authorised:
+            if card.kind == "person":
+                found.append(self._perimeter(card, seen.activity, zone, now))
+                found.append(self._loitering(card, zone, now))
+            else:
+                found.append(self._after_hours(card, zone, now))
+                found.append(self._repeat_visitor(card, zone, now))
         return self._raise(found, now, frame.id)
 
     def check_drone(self, reading: Telemetry) -> list[Alert]:
@@ -59,19 +66,29 @@ class Rules:
     # --- people ---------------------------------------------------------------
 
     def _loitering(self, card: Card, zone: str, now: datetime) -> Alert | None:
-        stayed = now - card.zone_since
-        if not self.settings.is_night(now) or stayed < self.settings.loiter:
+        stayed, night = now - card.zone_since, self.settings.is_night(now)
+        place = self.settings.zone(zone)
+        limit = self.settings.loiter if night else place and place.max_stay
+        if not limit or stayed < limit:
             return None
+        reason = f"{card.label} stayed at the {zone} for {stayed.seconds} seconds"
+        if night:
+            reason += f" during night hours ({self._night_hours()})."
+            advice = f"Keep the drone on them and send a guard to the {zone}."
+        else:
+            reason += f". By day, {limit.seconds} seconds on foot is the limit there."
+            advice = (
+                "Take a closer look with the drone, and ask the staff if they know this person."
+            )
         return Alert(
             time=now,
-            rule="night loitering",
-            severity="high",
+            rule="loitering",
+            severity="high" if night else "medium",
             subject=card.id,
             text=f"Person loitering at {zone}, {now:%H:%M}.",
-            reason=f"{card.label} stayed at the {zone} for {stayed.seconds} seconds during night "
-            f"hours ({self._night_hours()}).",
+            reason=reason,
             context=self._person_history(card, zone, now),
-            recommendation=f"Keep the drone on them and send a guard to the {zone}.",
+            recommendation=advice,
             zone=zone,
             card_id=card.id,
         )
@@ -192,8 +209,23 @@ class Rules:
             recommendation=f"Descend below {limit:.0f} m.",
         )
 
+    def _above_someone(self, card: Card, seen: Detection, reading: Telemetry) -> Alert | None:
+        limit = self.settings.clear_of_people_m
+        aside = hypot(*self.ground.from_drone(seen.box, reading))
+        if aside >= limit:
+            return None
+        return self._drone_alert(
+            reading,
+            severity="medium",
+            subject="above a person",
+            text=f"Drone almost above a person, {reading.time:%H:%M}.",
+            reason=f"{card.label} is only {aside:.1f} m to the side of the drone, which flies at "
+            f"{reading.altitude_m:.0f} m. It should stay {limit:.0f} m clear of people.",
+            recommendation="Move the drone to the side, away from the person.",
+        )
+
     def _flying_area(self, reading: Telemetry) -> Alert | None:
-        if self.settings.in_flying_area(reading.lat, reading.lon):
+        if self.settings.in_flying_area(*self.settings.on_map(reading.lat, reading.lon)):
             return None
         return self._drone_alert(
             reading,
@@ -211,11 +243,12 @@ class Rules:
         reason: str,
         recommendation: str,
         context: str = "",
+        severity: str = "high",
     ) -> Alert:
         return Alert(
             time=reading.time,
             rule="drone safety",
-            severity="high",
+            severity=severity,
             subject=subject,
             text=text,
             reason=reason,

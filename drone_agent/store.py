@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from dataclasses import fields
 from datetime import date, datetime, time
 from pathlib import Path
@@ -12,12 +13,13 @@ from .models import Alert, Card, Detection, Event, Frame, Telemetry
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS telemetry (
-    time TEXT PRIMARY KEY, lat REAL, lon REAL, altitude_m REAL, battery_pct REAL, zone TEXT);
+    time TEXT PRIMARY KEY, lat REAL, lon REAL, altitude_m REAL, battery_pct REAL, heading REAL,
+    zone TEXT);
 
 -- One row per video frame, with where the drone was at that moment.
 CREATE TABLE IF NOT EXISTS frames (
-    id INTEGER PRIMARY KEY, time TEXT NOT NULL, zone TEXT, description TEXT, image TEXT,
-    lat REAL, lon REAL, altitude_m REAL, battery_pct REAL);
+    id INTEGER PRIMARY KEY, time TEXT NOT NULL, zone TEXT, description TEXT, described_by TEXT,
+    image TEXT, lat REAL, lon REAL, altitude_m REAL, battery_pct REAL, heading REAL);
 CREATE INDEX IF NOT EXISTS frames_by_time ON frames(time);
 
 -- Two ways to search what frames say: by their words, and by their meaning.
@@ -28,12 +30,12 @@ CREATE TABLE IF NOT EXISTS frame_vectors (frame_id INTEGER PRIMARY KEY, vector B
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY, kind TEXT, type TEXT, name TEXT, colour TEXT, model TEXT, clothing TEXT,
     first_seen TEXT, last_seen TEXT, zone TEXT, zone_since TEXT, on_site INTEGER,
-    sightings INTEGER, track INTEGER, label TEXT);
+    sightings INTEGER, track INTEGER, spot TEXT, label TEXT);
 
 -- One row per object per frame.
 CREATE TABLE IF NOT EXISTS sightings (
     frame_id INTEGER, card_id TEXT, time TEXT, zone TEXT, activity TEXT,
-    matched_on TEXT, confidence REAL, box TEXT);
+    matched_on TEXT, confidence REAL, box TEXT, spot TEXT);
 CREATE INDEX IF NOT EXISTS sightings_by_card ON sightings(card_id, time);
 CREATE INDEX IF NOT EXISTS sightings_by_frame ON sightings(frame_id);
 
@@ -56,15 +58,17 @@ CREATE INDEX IF NOT EXISTS alerts_by_subject ON alerts(rule, subject, last_time)
 
 class Store:
     def __init__(self, path: Path | str = ":memory:"):
-        # The dashboard answers questions from several threads, all of them only reading.
+        # The visitors of the dashboard share this connection, and take turns with the lock.
         self.db = sqlite3.connect(path, check_same_thread=False)
+        self.lock = threading.Lock()
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 
     def copy(self) -> Store:
         """A copy in memory, for trying things out without changing this one."""
         other = Store()
-        self.db.backup(other.db)
+        with self.lock:
+            self.db.backup(other.db)
         return other
 
     # --- writing --------------------------------------------------------------
@@ -73,15 +77,14 @@ class Store:
         self._insert("telemetry", _text(reading.time), *_position(reading), zone)
 
     def add_frame(self, frame: Frame, zone: str, reading: Telemetry | None) -> None:
-        described = (_text(frame.time), zone, frame.description, frame.image)
-        self._insert("frames", frame.id, *described, *_position(reading))
+        described = (zone, frame.description, frame.described_by, frame.image)
+        self._insert("frames", frame.id, _text(frame.time), *described, *_position(reading))
 
     def add_sighting(
         self, frame: Frame, card: Card, seen: Detection, zone: str, matched_on: str
     ) -> None:
-        box = json.dumps(seen.box) if seen.box else None
-        details = (zone, seen.activity, matched_on, seen.confidence, box)
-        self._insert("sightings", frame.id, card.id, _text(frame.time), *details)
+        details = (seen.activity, matched_on, seen.confidence, _text(seen.box), _text(seen.spot))
+        self._insert("sightings", frame.id, card.id, _text(frame.time), zone, *details)
 
     def add_words(self, frame_id: int, words: str) -> None:
         self.db.execute("INSERT INTO frame_words(rowid, words) VALUES (?, ?)", (frame_id, words))
@@ -154,11 +157,12 @@ class Store:
         """Every person and vehicle in one frame."""
         rows = self._rows(
             "SELECT s.card_id, c.label, c.kind, c.type, s.zone, s.activity, s.matched_on,"
-            f" s.confidence, s.box FROM {_SIGHTINGS} WHERE s.frame_id = ? ORDER BY s.rowid",
+            f" s.confidence, s.box, s.spot FROM {_SIGHTINGS} WHERE s.frame_id = ? ORDER BY s.rowid",
             [frame_id],
         )
         for row in rows:
-            row["box"] = json.loads(row["box"]) if row["box"] else None
+            for name in ("box", "spot"):
+                row[name] = json.loads(row[name]) if row[name] else None
         return rows
 
     def objects(self, **filters) -> list[dict]:
@@ -209,7 +213,8 @@ class Store:
         return [row["rowid"] for row in self._rows(sql, [query])] if words else []
 
     def vectors(self) -> list[tuple[int, bytes]]:
-        return [tuple(row) for row in self.db.execute("SELECT frame_id, vector FROM frame_vectors")]
+        rows = self._rows("SELECT frame_id, vector FROM frame_vectors")
+        return [(row["frame_id"], row["vector"]) for row in rows]
 
     # --- property memory ------------------------------------------------------
 
@@ -233,10 +238,11 @@ class Store:
         return self._rows(f"SELECT v.* FROM visits v {where.sql} ORDER BY v.entered_at", where)
 
     def sighting_before(self, card_id: str, frame_id: int) -> dict | None:
-        """The last time this person or vehicle was seen before the given frame."""
+        """The last time this person or vehicle was seen before the given frame, and the first."""
         rows = self._rows(
-            "SELECT zone, time FROM sightings WHERE card_id = ? AND frame_id < ?"
-            " ORDER BY frame_id DESC LIMIT 1",
+            "SELECT s.zone, s.time, c.first_seen AS first FROM sightings s"
+            " JOIN cards c ON c.id = s.card_id WHERE s.card_id = ? AND s.frame_id < ?"
+            " ORDER BY s.frame_id DESC LIMIT 1",
             [card_id, frame_id],
         )
         return rows[0] if rows else None
@@ -257,6 +263,7 @@ class Store:
             for name in ("first_seen", "last_seen", "zone_since"):
                 values[name] = datetime.fromisoformat(values[name])
             values["on_site"] = bool(values["on_site"])
+            values["spot"] = tuple(json.loads(values["spot"])) if values["spot"] else None
             cards[row["id"]] = Card(**values)
         return cards
 
@@ -272,7 +279,8 @@ class Store:
 
     def _rows(self, sql: str, values: list | _Where = ()) -> list[dict]:
         values = values.values if isinstance(values, _Where) else values
-        return [dict(row) for row in self.db.execute(sql, values)]
+        with self.lock:
+            return [dict(row) for row in self.db.execute(sql, values)]
 
 
 _SIGHTINGS = "sightings s JOIN cards c ON c.id = s.card_id"
@@ -333,12 +341,14 @@ def _with_frame_list(rows: list[dict]) -> list[dict]:
 
 def _position(reading: Telemetry | None) -> tuple:
     if reading is None:
-        return (None,) * 4
-    return reading.lat, reading.lon, reading.altitude_m, reading.battery_pct
+        return (None,) * 5
+    return reading.lat, reading.lon, reading.altitude_m, reading.battery_pct, reading.heading
 
 
 def _text(value):
     """Times are stored as "2026-12-22T00:01:00", which also sorts correctly as text."""
     if isinstance(value, datetime):
         return value.isoformat(timespec="seconds")
+    if isinstance(value, tuple):
+        return json.dumps(value)
     return value.isoformat() if isinstance(value, date) else value

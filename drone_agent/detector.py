@@ -1,58 +1,64 @@
-"""Finds people and vehicles in a real picture with RT-DETR, an open model from Hugging Face.
+"""Finds people and vehicles in a picture taken by a drone.
+
+The model is TinyFormer-S from Hugging Face, trained on VisDrone: thousands of pictures taken from
+drones. A model trained on everyday photos misses most of what is seen from above.
 
 This part needs requirements-detector.txt. Everything else works without it.
 """
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from .models import Detection
+from .models import Box, Detection
 from .wording import count_of, join_words
 
 if TYPE_CHECKING:
     from PIL.Image import Image
 
-MODEL = "PekingU/rtdetr_v2_r18vd"
+MODEL = ("LibreYOLO/LibreTinyFormers-visdrone", "LibreTinyFormers-visdrone.pt")
 
-# The model knows 80 everyday things. These are the ones a security guard cares about.
+# The names that the model uses, and ours.
 TYPES = {
-    "person": "person",
+    "pedestrian": "person",
+    "people": "person",
     "bicycle": "bicycle",
     "car": "car",
-    "motorcycle": "motorbike",
-    "bus": "bus",
+    "van": "van",
     "truck": "truck",
+    "tricycle": "three-wheeler",
+    "awning-tricycle": "three-wheeler",
+    "bus": "bus",
+    "motor": "motorbike",
 }
+SURE_ENOUGH = {"person": 0.35, "vehicle": 0.5}  # people are tiny from above, so accept less
 
 
 class Detector:
-    def __init__(self, device: str | None = None):
+    def __init__(self):
+        # Compiling a faster kernel for the GPU would take longer than the one picture it is for.
+        os.environ.setdefault("LIBREYOLO_TRITON_MSDA", "0")
         import torch
-        from transformers import AutoImageProcessor, AutoModelForObjectDetection
+        from huggingface_hub import hf_hub_download
+        from libreyolo import LibreYOLO
 
-        self.torch = torch
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.processor = AutoImageProcessor.from_pretrained(MODEL)
-        self.model = AutoModelForObjectDetection.from_pretrained(MODEL).to(self.device).eval()
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model = LibreYOLO(hf_hub_download(*MODEL), device=device)
 
-    def find(self, picture: Image, sure: float = 0.5) -> list[Detection]:
-        """The people and vehicles in a picture, surest first. `sure` runs from 0 to 1."""
-        inputs = self.processor(images=picture.convert("RGB"), return_tensors="pt")
-        with self.torch.inference_mode():
-            output = self.model(**inputs.to(self.device))
-        # With a size of 1 by 1, the boxes come back as parts of the picture, from 0 to 1.
-        [found] = self.processor.post_process_object_detection(output, sure, target_sizes=[(1, 1)])
-        detections = []
-        for score, label, box in zip(found["scores"], found["labels"], found["boxes"]):
-            name = TYPES.get(self.model.config.id2label[label.item()])
-            if name:
-                corners = tuple(round(min(max(side, 0), 1), 4) for side in box.tolist())
-                kind = "person" if name == "person" else "vehicle"
-                sureness = round(score.item(), 3)
-                detections.append(Detection(kind, name, name, confidence=sureness, box=corners))
-        return detections
+    def find(self, picture: Image) -> list[Detection]:
+        """The people and vehicles in a picture, surest first."""
+        result = self.model.predict(picture.convert("RGB"), conf=min(SURE_ENOUGH.values()))
+        found = []
+        for label, sureness, box in zip(
+            result.boxes.cls.tolist(), result.boxes.conf.tolist(), result.boxes.xyxyn.tolist()
+        ):
+            name = TYPES[result.names[int(label)]]
+            kind = "person" if name == "person" else "vehicle"
+            corners = tuple(round(min(max(side, 0), 1), 4) for side in box)
+            found.append(Detection(kind, name, name, confidence=round(sureness, 3), box=corners))
+        return without_doubles(it for it in found if it.confidence >= SURE_ENOUGH[it.kind])
 
 
 def load_detector() -> Detector | None:
@@ -63,7 +69,24 @@ def load_detector() -> Detector | None:
         return None
 
 
+def without_doubles(found: list[Detection]) -> list[Detection]:
+    """The model can call one thing both a car and a van. The surest name wins."""
+    kept: list[Detection] = []
+    for seen in sorted(found, key=lambda it: -it.confidence):
+        if not any(it.kind == seen.kind and _overlap(it.box, seen.box) > 0.6 for it in kept):
+            kept.append(seen)
+    return kept
+
+
 def describe(detections: list[Detection]) -> str:
     """ "3 cars, 1 truck and 2 people"."""
     counts = Counter(seen.type for seen in detections).most_common()
     return join_words([count_of(number, name) for name, number in counts]) or "Nobody around"
+
+
+def _overlap(a: Box, b: Box) -> float:
+    """How much of the smaller box lies inside the other one, from 0 to 1."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    smaller = min((box[2] - box[0]) * (box[3] - box[1]) for box in (a, b))
+    return max(width, 0) * max(height, 0) / smaller if smaller else 0

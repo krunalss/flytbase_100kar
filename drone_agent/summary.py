@@ -27,7 +27,7 @@ SEVERITY = {"high": 0, "medium": 1, "low": 2}
 @dataclass
 class Summary:
     text: str
-    written_by: str  # "Groq" or "built-in"
+    written_by: str  # "Groq" or "index"
 
 
 def summarise(store: Store, property_name: str, ai: Groq | None = None, **between) -> Summary:
@@ -41,7 +41,7 @@ def summarise(store: Store, property_name: str, ai: Groq | None = None, **betwee
         else:
             if _is_sound(text, facts):
                 return Summary(text, "Groq")
-    return Summary(_built_in(store, property_name, **between), "built-in")
+    return Summary(_built_in(store, property_name, **between), "index")
 
 
 def collect_facts(store: Store, property_name: str, **between) -> str:
@@ -59,21 +59,25 @@ def collect_facts(store: Store, property_name: str, **between) -> str:
         lines.append(f"{alert['severity'].capitalize()} alert, {day_of(alert['time'])}:")
         lines.append(f"  {alert['text']} {alert['context']}")
 
-    vehicles = [item for item in objects if item["kind"] == "vehicle"]
-    if len(vehicles) > 12:
-        lines.append(f"Vehicles: {names(vehicles)}")
-    else:
-        lines += [f"Vehicle: {_vehicle_line(store, item, **between)}" for item in vehicles]
-    if people := [item for item in objects if item["kind"] == "person"]:
-        lines.append(f"People: {names(people)}")
+    for title, kind in (("Vehicle", "vehicle"), ("Person", "person")):
+        found = [item for item in objects if item["kind"] == kind]
+        if len(found) > 12:
+            lines.append(f"{count_of(len(found), kind)}: {names(found)}")
+        else:
+            lines += [f"{title}: {_fact(store, item, **between)}" for item in found]
     return "\n".join(lines)
 
 
-def _vehicle_line(store: Store, vehicle: dict, **between) -> str:
-    entries = store.events(kind="entered", card_id=vehicle["id"], **between)
-    seen = period(vehicle["first"], vehicle["last"])
-    entered = f", entered {times_in_words(len(entries))}" if entries else ""
-    return f"{vehicle['label']}, seen {seen}{entered}"
+def _fact(store: Store, item: dict, **between) -> str:
+    """ "White delivery van, seen 21 Dec 08:02 to 17:00, entered once"."""
+    events = store.events(card_id=item["id"], **between)
+    entries = [event for event in events if event["kind"] == "entered"]
+    line = f"{item['label']}, seen {period(item['first'], item['last'])}"
+    if entries:
+        line += f", entered {times_in_words(len(entries))}"
+    if any(event["kind"] == "passed" for event in events):
+        line += ", only passed by"
+    return line
 
 
 def _is_sound(text: str, facts: str) -> bool:
