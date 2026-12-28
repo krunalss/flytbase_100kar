@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from drone_agent.ai import AIUnavailable, Groq
 from drone_agent.changes import whole_day
 from drone_agent.detector import describe, load_detector
+from drone_agent.models import Detection
 from drone_agent.patrols import PATROLS
 from drone_agent.questions import Analyst
 from drone_agent.search import FrameSearch, load_embedder
@@ -78,6 +79,8 @@ class Desk:
 groq = SharedGroq()
 desks = {name: Desk(name, groq) for name in PATROLS}
 detector = load_detector()
+# Each visitor may borrow the GPU for a few minutes a day. After that, the processor does the work.
+spare_detector = load_detector("cpu") if detector and detector.device != "cpu" else detector
 new_answers: dict[str, deque[float]] = defaultdict(deque)  # when each visitor got them
 app = Server(title="Drone security analyst")
 
@@ -130,13 +133,22 @@ def try_new_frames(
     return try_frames(desk.patrol, desk.store, frames)
 
 
-@app.api(name="detect")
 @on_gpu
+def find_on_gpu(picture: Image.Image) -> list[Detection]:
+    return detector.find(picture)
+
+
+@app.api(name="detect")
 def detect(picture: str) -> dict:
     """Finds the people and vehicles in a picture, which arrives as base64 text."""
     if detector is None:
         raise Error("The detector is not installed here")
-    found = detector.find(Image.open(io.BytesIO(base64.b64decode(picture))))
+    image = Image.open(io.BytesIO(base64.b64decode(picture)))
+    try:
+        found = find_on_gpu(image)
+    except Exception as error:  # no GPU is free, or this visitor has used up their share
+        print(f"Using the processor instead of the GPU: {error}")
+        found = spare_detector.find(image)
     objects = [
         {"kind": it.kind, "label": f"{it.type} {it.confidence:.0%}", "box": it.box} for it in found
     ]

@@ -37,15 +37,15 @@ SURE_ENOUGH = {"person": 0.35, "vehicle": 0.5}  # people are tiny from above, so
 
 
 class Detector:
-    def __init__(self):
+    def __init__(self, device: str | None = None):
         # Compiling a faster kernel for the GPU would take longer than the one picture it is for.
         os.environ.setdefault("LIBREYOLO_TRITON_MSDA", "0")
         import torch
         from huggingface_hub import hf_hub_download
         from libreyolo import LibreYOLO
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.model = LibreYOLO(hf_hub_download(*MODEL), device=device)
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.model = LibreYOLO(hf_hub_download(*MODEL), device=self.device)
 
     def find(self, picture: Image) -> list[Detection]:
         """The people and vehicles in a picture, surest first."""
@@ -61,10 +61,10 @@ class Detector:
         return without_doubles(it for it in found if it.confidence >= SURE_ENOUGH[it.kind])
 
 
-def load_detector() -> Detector | None:
+def load_detector(device: str | None = None) -> Detector | None:
     """The detector, or None when its packages are missing or its weights cannot be downloaded."""
     try:
-        return Detector()
+        return Detector(device)
     except (ImportError, OSError):
         return None
 
