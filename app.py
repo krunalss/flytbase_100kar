@@ -19,6 +19,7 @@ import base64
 import io
 import time
 from collections import defaultdict, deque
+from contextvars import ContextVar
 from datetime import date
 from pathlib import Path
 from typing import Annotated
@@ -30,7 +31,7 @@ from gradio import Error, Server
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from drone_agent.ai import Groq
+from drone_agent.ai import AIUnavailable, Groq
 from drone_agent.changes import whole_day
 from drone_agent.detector import describe, load_detector
 from drone_agent.patrols import PATROLS
@@ -41,11 +42,23 @@ from drone_agent.store import Store
 from drone_agent.tryout import NewFrame, try_frames
 
 DASHBOARD = Path(__file__).parent / "dashboard"
-QUESTIONS_PER_HOUR = 20  # with AI, for each visitor, so nobody uses up the free limit alone
+NEW_ANSWERS_PER_HOUR = 20  # from Groq, for each visitor
+
+visitor: ContextVar[str] = ContextVar("visitor", default="")  # who is asking right now
 
 
 class Question(BaseModel):
     text: str
+
+
+class SharedGroq(Groq):
+    """Saved answers are free for everyone. New ones are limited for each visitor, so nobody uses
+    up the free daily limit alone. After that, the index answers without AI."""
+
+    def _send(self, body: str) -> str:
+        if visitor.get() and not _may_ask_more(visitor.get()):
+            raise AIUnavailable("This visitor has asked a lot in the last hour")
+        return super()._send(body)
 
 
 class Desk:
@@ -59,14 +72,13 @@ class Desk:
         self.search = FrameSearch(self.store, load_embedder())
         self.search.index_new_frames()
         self.analyst = Analyst(patrol.settings, self.store, self.search, ai)
-        self.analyst_without_ai = Analyst(patrol.settings, self.store, self.search)
         self.snapshot = take_snapshot(patrol, self.store, ai)
 
 
-groq = Groq()
+groq = SharedGroq()
 desks = {name: Desk(name, groq) for name in PATROLS}
 detector = load_detector()
-recent_questions: dict[str, deque[float]] = defaultdict(deque)
+new_answers: dict[str, deque[float]] = defaultdict(deque)  # when each visitor got them
 app = Server(title="Drone security analyst")
 
 
@@ -96,9 +108,9 @@ def find_frames(
 
 @app.post("/api/patrols/{name}/ask")
 def ask(name: str, question: Question, request: Request) -> dict:
-    desk = _desk(name)
-    analyst = desk.analyst if _may_use_ai(request) else desk.analyst_without_ai
-    answer = analyst.ask(question.text)
+    forwarded = request.headers.get("x-forwarded-for", "")
+    visitor.set(forwarded.split(",")[0] or (request.client.host if request.client else "unknown"))
+    answer = _desk(name).analyst.ask(question.text)
     return {
         "text": answer.text,
         "frames": answer.frames,
@@ -148,13 +160,11 @@ def _desk(name: str) -> Desk:
     return desks[name]
 
 
-def _may_use_ai(request: Request) -> bool:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    visitor = forwarded.split(",")[0] or (request.client.host if request.client else "")
-    times, now = recent_questions[visitor], time.time()
+def _may_ask_more(who: str) -> bool:
+    times, now = new_answers[who], time.time()
     while times and now - times[0] > 3600:
         times.popleft()
-    if len(times) >= QUESTIONS_PER_HOUR:
+    if len(times) >= NEW_ANSWERS_PER_HOUR:
         return False
     times.append(now)
     return True

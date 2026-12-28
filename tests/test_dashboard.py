@@ -5,6 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
+from drone_agent.ai import Groq
 from drone_agent.patrols import PATROLS
 from drone_agent.snapshot import take_snapshot
 
@@ -70,9 +71,12 @@ def test_a_question_comes_back_with_its_evidence(web):
 def test_one_visitor_cannot_use_up_the_ai_limit(web, monkeypatch):
     import app
 
-    monkeypatch.setattr(app, "QUESTIONS_PER_HOUR", 1)
-    app.recent_questions.clear()
-    question = {"text": "Did anyone try to break in?"}  # its AI answer is saved in the repository
-    first, second = (web.post("/api/patrols/simulated/ask", json=question).json() for _ in "12")
-    assert first["written_by"] == "Groq"
-    assert second["written_by"] == "index"
+    monkeypatch.setattr(app, "NEW_ANSWERS_PER_HOUR", 1)
+    monkeypatch.setattr(Groq, "_send", lambda self, body: "I saw nothing like that.")
+
+    def who_answers(text: str) -> str:
+        return web.post("/api/patrols/simulated/ask", json={"text": text}).json()["written_by"]
+
+    assert who_answers("Did somebody steal a bicycle?") == "Groq"
+    assert who_answers("Did somebody steal a ladder?") == "index"
+    assert who_answers("Did anyone try to break in?") == "Groq"  # saved, so it costs nothing
