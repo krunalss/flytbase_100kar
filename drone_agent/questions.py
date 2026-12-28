@@ -83,8 +83,14 @@ class Analyst:
     def _events(self, query: Query, question: str) -> Answer:
         events = self.store.events(kind=query.kind, **query.filters)
         if not events:
-            action = f" that {query.kind}" if query.kind else ""
-            return Answer(f"The log has no {_thing(query)}{action}{_place_and_time(query)}.")
+            action, where = f" that {query.kind}" if query.kind else "", _place_and_time(query)
+            if query.kind in ("entered", "left"):  # "left the garage", not "left at the garage"
+                where = where.replace(" at the ", " the ")
+            text = f"The log has no {_thing(query)}{action}{where}."
+            others = self.store.events(**query.filters) if query.kind and query.object else []
+            if others:
+                text += f" It has this:\n{_list([_log_line(event) for event in others])}"
+            return Answer(text, [event["frame_id"] for event in others])
         if query.latest:
             events = events[-1:]
         if query.kind == "passed":
@@ -93,11 +99,11 @@ class Analyst:
         elif query.kind and not query.latest:
             text = _count_events(events, query.kind)
         else:
-            text = _list([f"{day_of(event['time'])}: {event['text']}" for event in events])
+            text = _list([_log_line(event) for event in events])
         return Answer(text, [event["frame_id"] for event in events])
 
     def _alerts(self, query: Query, question: str) -> Answer:
-        alerts = self.store.alerts(rule=query.rule, **query.filters)
+        alerts = self.store.alerts(rule=query.rule, severity=query.severity, **query.filters)
         if not alerts:
             return Answer(f"There were no such alerts{_place_and_time(query)}.")
         if query.latest:
@@ -141,10 +147,10 @@ class Analyst:
         return Answer(f"The closest frames are:\n{_list([lines[id] for id in closest])}", closest)
 
     def _answer_with_ai(self, question: str, query: Query, frames: dict[int, str]) -> Answer:
-        facts = [collect_facts(self.store, self.settings.property_name), "", "Log:"]
+        facts = [collect_facts(self.store, self.settings.property_name), self._flight(), "Log:"]
         log = self.store.events(start=query.start, end=query.end, hours=query.hours)[-LONGEST_LOG:]
         for event in log:
-            facts.append(f"  {day_of(event['time'])}: {event['text']} (frame {event['frame_id']})")
+            facts.append(f"  {_log_line(event)} (frame {event['frame_id']})")
         content = "\n".join([*facts, "", *frames.values(), "", f"Question: {question}"])
         text = self.ai.ask(INSTRUCTIONS, content)
         named, given = _frames_named(text), {*frames, *(event["frame_id"] for event in log)}
@@ -152,11 +158,23 @@ class Analyst:
             raise AIUnavailable("The answer mentions a frame or a time that it was not given")
         return Answer(text, list(named), written_by="Groq")
 
+    def _flight(self) -> str:
+        """ "Drone: 2 to 40 m high, battery from 15% to 99%"."""
+        frames = self.store.frames()
+        heights = [round(it["altitude_m"]) for it in frames if it["altitude_m"] is not None]
+        charges = [round(it["battery_pct"]) for it in frames if it["battery_pct"] is not None]
+        known = []
+        if heights:
+            known.append(f"{min(heights)} to {max(heights)} m high")
+        if charges:
+            known.append(f"battery from {min(charges)}% to {max(charges)}%")
+        return f"Drone: {', '.join(known) or 'no telemetry'}"
+
 
 def _frames_named(text: str) -> set[int]:
     """1, 3 and 4 for "frame 1, 09:18" and "frames 3 and 4, 22 Dec". Times and dates don't count."""
-    text = re.sub(r"\d+:\d\d|\d+ [A-Z][a-z]{2}\b", "", text)
-    lists = re.findall(r"\bframes? ((?:\d+|[ ,-]|and)+)", text, re.IGNORECASE)
+    text = re.sub(r"\(?\d+:\d\d\)?|\d+ [A-Z][a-z]{2}\b", "", text)
+    lists = re.findall(r"\bframes? ((?:\d+|[ ,–-]|and)+)", text, re.IGNORECASE)
     return {int(number) for numbers in lists for number in re.findall(r"\d+", numbers)}
 
 
@@ -197,6 +215,11 @@ def _count_events(events: list[dict], kind: str) -> str:
         when = "; ".join(f"{day} at {join_words(clocks)}" for day, clocks in days.items())
         lines.append(f"{own[0]['label']} {kind} {times_in_words(len(own))}: {when}.")
     return _list(lines)
+
+
+def _log_line(event: dict) -> str:
+    """ "22 Dec: Grey van spotted at garage, 22:45."."""
+    return f"{day_of(event['time'])}: {event['text']}"
 
 
 def _list(lines: list[str]) -> str:

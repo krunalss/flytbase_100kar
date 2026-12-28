@@ -75,6 +75,12 @@ def test_things_that_were_not_there(ask):
     assert ask("Were there any buses?") == "I found no bus in the video."
 
 
+def test_when_nobody_saw_it_arrive_the_answer_says_what_is_known(ask):
+    text = ask("When did the grey van arrive at the garage?")
+    assert text.startswith("The log has no grey van that entered the garage. It has this:")
+    assert "Grey van spotted at garage, 22:45." in text
+
+
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
@@ -88,6 +94,7 @@ def test_things_that_were_not_there(ask):
         ),
         ("Who was there on 21 December?", {"end": at("23:59:59", date(2026, 12, 21))}),
         ("Alerts between 9 and 11:30", {"intent": "alerts", "hours": (time(9), time(11, 30))}),
+        ("Show the high severity alerts", {"intent": "alerts", "severity": "high"}),
         ("When did the red car leave?", {"colour": "red", "kind": "left", "intent": "events"}),
         ("Where was the F150 last seen?", {"object": "Ford F150", "latest": True}),
         ("Who wore the dark hoodie?", {"object": "dark hoodie"}),
@@ -106,6 +113,11 @@ def test_half_understood_question_is_searched_not_guessed(analyst):
     assert analyst.ask("Did anyone try to break in?").query.intent == "search"
 
 
+def test_a_question_about_the_drone_is_not_answered_with_what_it_saw(analyst):
+    assert analyst.ask("Where was the drone at noon?").query.intent == "search"
+    assert analyst.ask("What did the drone see at noon?").query.intent == "objects"
+
+
 def test_without_ai_the_closest_frames_are_the_answer(analyst):
     answer = analyst.ask("Was there a delivery?")
     assert answer.text.startswith("The closest frames are:")
@@ -119,6 +131,7 @@ def test_groq_answers_from_the_frames_and_facts_it_is_given(analyst):
     (given,) = analyst.ai.asked
     assert "Frame 3, 21 Dec 08:02, main gate: White delivery van entering" in given
     assert "White delivery van, seen 21 Dec 08:02 to 17:00, entered once" in given
+    assert "Drone: 2 to 40 m high, battery from 15% to 99%" in given
 
 
 def test_every_frame_that_groq_names_becomes_evidence(analyst):
@@ -126,8 +139,15 @@ def test_every_frame_that_groq_names_becomes_evidence(analyst):
     assert analyst.ask("Was there a delivery?").frames == [3, 5, 6, 9, 10]
 
 
-def test_times_and_dates_are_not_mistaken_for_frames(analyst):
-    analyst.ai = FakeGroq("It came at the gate (frame 3, 08:02) and left (frame 10, 21 Dec 17:00).")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "It came at the gate (frame 3, 08:02) and left (frame 10, 21 Dec 17:00).",
+        "Frames 3 (08:02) and 10 (17:00) show a white van.",
+    ],
+)
+def test_times_and_dates_are_not_mistaken_for_frames(analyst, text):
+    analyst.ai = FakeGroq(text)
     assert analyst.ask("Was there a delivery?").frames == [3, 10]
 
 

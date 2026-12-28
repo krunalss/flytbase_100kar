@@ -472,7 +472,7 @@ async function ask(text) {
     const source =
       answer.written_by === "index"
         ? `Read straight from the index${answer.query ? `: ${answer.query}` : ""}`
-        : `Written by ${answer.written_by} from these frames`;
+        : `Written by ${answer.written_by} from ${answer.frames.length ? "these frames" : "the facts in the index"}`;
     const evidence = answer.frames.map((id) => patrol.frames.find((frame) => frame.id === id));
     const some = evidence.filter((_, i) => i % Math.ceil(evidence.length / 8) === 0); // spread out
     $("answer").replaceChildren(

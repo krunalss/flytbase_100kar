@@ -75,6 +75,11 @@ cars are gone, because they were never in one place for long.
   the facts together with the picture, and has to keep them.
 - **Three visitors at once broke the page.** They shared one database connection. A test now reads from
   it in 16 threads.
+- **The free GPU said no.** Hugging Face lends it to each visitor for two minutes a day, so trying the
+  detector could fail. Now the processor of the Space takes over. It needs about half a second for a
+  picture.
+- **"Where was the drone at 09:19?" got a list of cars.** Trying 75 new questions in a visitor's own
+  words showed answers like that. Such questions now go to the search by meaning.
 - **A new version of a package broke the search** in a clean installation. The tests on GitHub caught
   it before it reached the live demo, and the version is now fixed in the requirements.
 

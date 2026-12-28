@@ -37,6 +37,7 @@ class Query:
     zone: str | None = None
     kind: str | None = None  # "entered", "left" or "passed"
     rule: str | None = None
+    severity: str | None = None  # "high", "medium" or "low"
     activity: str | None = None  # "parked"
     start: datetime | None = None
     end: datetime | None = None
@@ -84,6 +85,9 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
     )
     summary = reader.take(r"summary|summari[sz]e|overview|recap|sum up")
     query.rule = next((rule for rule, words in RULES.items() if reader.take(words)), None)
+    severity = r"(high|medium|low)(?:[- ](?:severity|risk|priority))? (?=alert)"
+    if not query.rule and (match := reader.take(severity)):
+        query.severity = match[1]
     alerts = reader.take(
         r"alerts?|alarms?|warnings?|incidents?|suspicious|unusual|strange|threats?"
         r"|what (?:should|can) (?:i|we) do|recommend\w*|advice"
@@ -96,7 +100,7 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.kind = "passed"
     happened = reader.take(r"what(?: has)? happened|what went on")
     events = reader.take(r"events?|logs?|when|where|history|timeline|activity")
-    objects = reader.take(r"objects?|things?|everything|how many|frames?|footage")
+    objects = reader.take(r"objects?|things?|everything|how many|frames?|footage|see|saw|seen")
 
     something = query.object or query.colour or query.zone
     if changes or since_yesterday:
@@ -109,9 +113,9 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.intent = "events"
     elif objects or something or query.start or query.hours or query.activity:
         query.intent = "objects"
-    # The index does not know what someone was doing. The sentences of the frames may.
-    asks_what_they_did = re.search(r"\bdo(?:ing)?\W*$", question.lower())
-    understood = not reader.words_left() and not asks_what_they_did
+    # The index has no answer to "what were they doing?" or "where was the drone?". Frames may.
+    better_by_meaning = re.search(r"\bdo(?:ing)?\W*$|where (?:is|was) the drone", question.lower())
+    understood = not reader.words_left() and not better_by_meaning
     return query, understood and query.intent != "search"
 
 
