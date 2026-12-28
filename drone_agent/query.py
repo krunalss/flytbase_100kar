@@ -31,7 +31,7 @@ RULES = {
 class Query:
     """What to look for, where and when."""
 
-    intent: str  # "objects", "events", "alerts", "frames", "changes", "summary" or "search"
+    intent: str  # "objects", "events", "alerts", "drone", "frames", "changes", "summary", "search"
     object: str | None = None  # "truck", "person", "Ford F150", "dark hoodie"
     colour: str | None = None
     zone: str | None = None
@@ -88,6 +88,10 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         r"summary|summari[sz]e|overview|recap|sum up|describe the video|what is the video about"
     )
     reader.take(r"in (?:one|a|a single|a few) (?:sentences?|words|lines?)|briefly|short")
+    drone = reader.take(
+        r"where (?:is|was) the drone|how high|altitude|height"
+        r"|battery (?:level|charge)|how much battery(?: (?:is|was))?(?: left)?"
+    )
     query.rule = next((rule for rule, words in RULES.items() if reader.take(words)), None)
     severity = r"(high|medium|low)(?:[- ](?:severity|risk|priority))? (?=alert)"
     if not query.rule and (match := reader.take(severity)):
@@ -119,18 +123,18 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.intent = "summary"
     elif alerts or query.rule:
         query.intent = "alerts"
+    elif drone:
+        query.intent = "drone"
     elif frames:
         query.intent = "frames"
     elif query.kind or events or happened or query.only:
         query.intent = "events"
     elif objects or something or query.start or query.hours or query.activity:
         query.intent = "objects"
-    # The index has no exact answer to these, but the frames may say what someone was doing, where
-    # the drone was, or what is parked now.
-    by_meaning = re.search(r"\bdo(?:ing)?\W*$|where (?:is|was) the drone", question.lower())
-    if by_meaning or (query.activity and query.only) or reader.words_left():
-        return query, False
-    return query, query.intent != "search"
+    # The index has no exact answer to "What were they doing?" or "What is parked now?".
+    by_meaning = re.search(r"\bdo(?:ing)?\W*$", question.lower()) or (query.activity and query.only)
+    understood = not reader.words_left() and not by_meaning
+    return query, understood and query.intent != "search"
 
 
 class _Reader:

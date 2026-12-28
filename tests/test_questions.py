@@ -69,6 +69,13 @@ def test_counting_frames(ask):
     assert ask("How many frames show the truck?").startswith("6 frames with a truck")
 
 
+def test_a_question_about_the_drone_is_answered_from_its_telemetry(ask):
+    assert ask("Where was the drone at 22:46?") == (
+        "The drone was at the garage, 30 m high, battery at 20 to 24%."
+    )
+    assert ask("What did the drone see at 22:46?").startswith("1 vehicle: Grey van")
+
+
 def test_what_should_we_do(ask):
     assert "send a guard" in ask("What should we do about the grey van?").lower()
 
@@ -124,11 +131,6 @@ def test_half_understood_question_is_searched_not_guessed(analyst):
     assert analyst.ask("Did anyone try to break in?").query.intent == "search"
 
 
-def test_a_question_about_the_drone_is_not_answered_with_what_it_saw(analyst):
-    assert analyst.ask("Where was the drone at noon?").query.intent == "search"
-    assert analyst.ask("What did the drone see at noon?").query.intent == "objects"
-
-
 def test_without_ai_the_closest_frames_are_the_answer(analyst):
     answer = analyst.ask("Was there a delivery?")
     assert answer.text.startswith("The closest frames are:")
@@ -142,7 +144,7 @@ def test_groq_answers_from_the_frames_and_facts_it_is_given(analyst):
     (given,) = analyst.ai.asked
     assert "Frame 3, 21 Dec 08:02, main gate: White delivery van entering" in given
     assert "White delivery van, seen 21 Dec 08:02 to 17:00, entered once" in given
-    assert "Drone: 2 to 40 m high, battery from 15% to 99%" in given
+    assert "Drone: 2 to 40 m high, battery at 15 to 99%" in given
 
 
 def test_every_frame_that_groq_names_becomes_evidence(analyst):
