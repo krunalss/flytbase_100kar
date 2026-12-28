@@ -23,6 +23,8 @@ It comes with two patrols, each in its own tab:
 - **Simulated patrol.** Two days at a made-up property, for the events that real footage rarely has: a
   break-in attempt at midnight, a car that keeps coming back, a van at night, and a low battery.
 
+![The simulated patrol: a person climbs the back fence at night, and the alert knows them from the main gate](docs/simulated.jpg)
+
 ## Try it
 
 ```
