@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from .ai import Groq
 from .changes import compare, whole_day
+from .explain import explain
 from .patrols import Patrol
+from .settings import Settings
 from .store import Store
 from .summary import summarise
 
@@ -12,6 +14,7 @@ from .summary import summarise
 def take_snapshot(patrol: Patrol, store: Store, ai: Groq | None = None) -> dict:
     settings = patrol.settings
     days = store.days()
+    frames = store.frames()
     summaries = {"all": summarise(store, settings.property_name, ai)}
     summaries |= {
         day.isoformat(): summarise(store, settings.property_name, ai, **whole_day(day))
@@ -46,16 +49,27 @@ def take_snapshot(patrol: Patrol, store: Store, ai: Groq | None = None) -> dict:
             for day in days
             if (changes := compare(store, day)).before
         },
-        "frames": [_with_metres(frame, settings) for frame in store.frames()],
-        "path": [_with_metres(reading, settings) for reading in store.telemetry()],
+        "frames": [
+            with_metres(frame, settings) | {"steps": explain(store, frame)} for frame in frames
+        ],
+        "path": [with_metres(reading, settings) for reading in store.telemetry()],
         "cards": store.cards(),
         "events": store.events(),
-        "alerts": store.alerts(),
+        "alerts": [alert | {"frame_id": _frame_to_show(alert, frames)} for alert in store.alerts()],
         "questions": patrol.questions,
+        "tries": patrol.tries,
     }
 
 
-def _with_metres(row: dict, settings) -> dict:
+def _frame_to_show(alert: dict, frames: list[dict]) -> int:
+    """The frame that raised the alert. A drone alert has none, so the first frame after it."""
+    if alert["frames"]:
+        return alert["frames"][0]
+    later = [frame["id"] for frame in frames if frame["time"] >= alert["time"]]
+    return later[0] if later else frames[-1]["id"]
+
+
+def with_metres(row: dict, settings: Settings) -> dict:
     """Swap the GPS position for metres from the dock, which the map can draw directly."""
     lat, lon = row.pop("lat"), row.pop("lon")
     if lat is not None:

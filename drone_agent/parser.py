@@ -109,7 +109,11 @@ CLOTHING = re.compile(
     rf"\b(?:in|wearing)\s+(?:an?\s+|the\s+)?((?:[\w-]+\s+){{0,2}}?(?:{GARMENTS}))s?\b",
     re.IGNORECASE,
 )
-_NUMBER = re.compile(rf"\b({'|'.join(NUMBERS)}|[2-9])\b", re.IGNORECASE)
+# "two dark cars", but not the time in "at 10 pm a car" or "12:00 car".
+_NUMBER = re.compile(
+    rf"(?<![\w:])({'|'.join(NUMBERS)}|[1-9]\d?)(?:\s+(?!(?:an?|the|am|pm)\b)[\w-]+){{0,2}}\s*$",
+    re.IGNORECASE,
+)
 _ABSENT = re.compile(r"\b(?:no|without any)\s+(?:[\w-]+\s+){0,2}$", re.IGNORECASE)
 _ALSO_ABSENT = re.compile(r"\s*(?:or|nor|and)\s+(?:[\w-]+\s+){0,2}$", re.IGNORECASE)
 _JOINED = re.compile(r"\s*(?:,|and\b|or\b|&)", re.IGNORECASE)
