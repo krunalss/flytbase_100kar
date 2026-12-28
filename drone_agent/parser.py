@@ -37,6 +37,7 @@ VEHICLES = {
 }
 MODELS = {
     "ford f150": ("Ford F150", "truck"),
+    "f150": ("Ford F150", "truck"),
     "ford f-150": ("Ford F150", "truck"),
     "toyota hilux": ("Toyota Hilux", "truck"),
     "tata ace": ("Tata Ace", "truck"),
@@ -97,15 +98,16 @@ def _any_of(words: Iterable[str], plural: bool = False) -> str:
 
 
 # People come before vehicles so that "truck driver" is a person, not a truck.
-_OBJECT = re.compile(
+OBJECT = re.compile(
     rf"\b(?:(?P<person>{_any_of(PEOPLE, plural=True)})"
     rf"|(?P<model>{_any_of(MODELS)})(?:\s+(?:{_any_of(VEHICLES)}))?"
     rf"|(?P<vehicle>{_any_of(VEHICLES, plural=True)}))\b",
     re.IGNORECASE,
 )
-_COLOUR = re.compile(rf"\b((?:dark |light )?(?:{COLOURS}))\b", re.IGNORECASE)
-_CLOTHING = re.compile(
-    rf"\b(?:in|wearing)\s+(?:an?\s+)?((?:[\w-]+\s+){{0,2}}?(?:{GARMENTS}))s?\b", re.IGNORECASE
+COLOUR = re.compile(rf"\b((?:dark |light )?(?:{COLOURS}))\b", re.IGNORECASE)
+CLOTHING = re.compile(
+    rf"\b(?:in|wearing)\s+(?:an?\s+|the\s+)?((?:[\w-]+\s+){{0,2}}?(?:{GARMENTS}))s?\b",
+    re.IGNORECASE,
 )
 _NUMBER = re.compile(rf"\b({'|'.join(NUMBERS)}|[2-9])\b", re.IGNORECASE)
 _ABSENT = re.compile(r"\b(?:no|without any)\s+(?:[\w-]+\s+){0,2}$", re.IGNORECASE)
@@ -123,7 +125,7 @@ def parse(description: str, zones: Iterable[Zone] = ()) -> list[Detection]:
 
 
 def _parse_clause(clause: str, zones: tuple[Zone, ...]) -> list[Detection]:
-    mentions = list(_OBJECT.finditer(clause))
+    mentions = list(OBJECT.finditer(clause))
     found: list[Detection] = []
     absent = False  # True inside "no people or vehicles"
     for i, mention in enumerate(mentions):
@@ -147,11 +149,11 @@ def _describe(
 ) -> Detection:
     activity, zone = _activity(after), _named_zone(after, zones)
     if mention["person"]:
-        clothing = _CLOTHING.search(after)
+        clothing = CLOTHING.search(after)
         return Detection(
             kind="person",
             type="person",
-            name=PEOPLE[_singular(mention["person"], PEOPLE)],
+            name=PEOPLE[singular(mention["person"], PEOPLE)],
             clothing=clothing[1].lower() if clothing else None,
             activity=activity,
             zone=zone,
@@ -161,9 +163,9 @@ def _describe(
         name = vehicle_type
     else:
         model = None
-        name = _singular(mention["vehicle"], VEHICLES)
+        name = singular(mention["vehicle"], VEHICLES)
         vehicle_type = VEHICLES[name]
-    colours = _COLOUR.findall(before)
+    colours = COLOUR.findall(before)
     return Detection(
         kind="vehicle",
         type=vehicle_type,
@@ -182,12 +184,14 @@ def _activity(text: str) -> str | None:
 
 
 def _named_zone(text: str, zones: tuple[Zone, ...]) -> str | None:
-    for zone in zones:
-        if re.search(rf"\b(?:{_any_of((zone.name, *zone.words))})\b", text, re.IGNORECASE):
-            return zone.name
-    return None
+    return next((zone.name for zone in zones if re.search(zone_words(zone), text, re.I)), None)
 
 
-def _singular(word: str, known: dict[str, str]) -> str:
+def zone_words(zone: Zone) -> str:
+    """A pattern for the zone's name and its other names."""
+    return rf"\b(?:{_any_of((zone.name, *zone.words))})\b"
+
+
+def singular(word: str, known: dict[str, str]) -> str:
     word = word.lower()
     return next(form for form in (word, word[:-1], word[:-2]) if form in known)

@@ -1,0 +1,195 @@
+"""Answers follow-up questions such as "What objects were in the video?".
+
+There are two ways to an answer, and both name the frames behind it:
+
+- Exact. When plain patterns understand every important word, the question becomes a search of
+  the index. SQLite does the counting, so these answers need no AI and are always the same.
+- By meaning. Any other question goes to the search by meaning. Groq then answers from the
+  closest frames and the facts in the index. Without Groq, the closest frames are the answer.
+"""
+
+from __future__ import annotations
+
+import re
+from contextlib import suppress
+from dataclasses import dataclass, field
+
+from .ai import AIUnavailable, Groq
+from .changes import compare
+from .query import Query, read_question
+from .search import FrameSearch
+from .settings import Settings
+from .store import Store
+from .summary import collect_facts, summarise, times_are_known
+from .wording import clock, count_of, day_of, join_words, names, period, times_in_words
+
+LONGEST_LIST = 8
+
+INSTRUCTIONS = """You answer a question about a drone patrol in one or two plain sentences.
+Use only the facts and frames given, copy times exactly as HH:MM, and name the frames you used,
+like "frame 12". If they do not answer the question, say so. Do not guess what people intend."""
+
+
+@dataclass
+class Answer:
+    text: str
+    frames: list[int] = field(default_factory=list)  # the evidence
+    query: Query | None = None
+    written_by: str = "index"  # or "Groq"
+
+
+class Analyst:
+    def __init__(
+        self, settings: Settings, store: Store, search: FrameSearch, ai: Groq | None = None
+    ):
+        self.settings = settings
+        self.store = store
+        self.search = search
+        self.ai = ai
+
+    def ask(self, question: str) -> Answer:
+        question = " ".join(question.split())[:300]
+        days = self.store.days()
+        if not question or not days:
+            return Answer("Ask me about the patrol, such as: What objects were in the video?")
+        query, understood = read_question(question, self.settings, days[-1])
+        if not understood:
+            query.intent = "search"
+        answer = getattr(self, f"_{query.intent}")(query, question)
+        answer.query = query
+        answer.frames = sorted(set(answer.frames))
+        return answer
+
+    # --- exact answers --------------------------------------------------------
+
+    def _objects(self, query: Query, question: str) -> Answer:
+        found = self.store.objects(**query.filters)
+        if not found:
+            return Answer(f"I found no {_thing(query)}{_place_and_time(query)}.")
+        vehicles = [item for item in found if item["kind"] == "vehicle"]
+        people = [item for item in found if item["kind"] == "person"]
+        sentences = []
+        if vehicles:
+            sentences.append(f"{count_of(len(vehicles), 'vehicle')}: {_names(vehicles)}.")
+        if people:
+            sentences.append(f"{count_of(len(people), 'person')}: {_names(people)}.")
+        if len(people) > 1:
+            minutes = self.settings.person_memory.seconds // 60
+            sentences.append(f"Anyone who comes back after {minutes} minutes is counted again.")
+        return Answer(" ".join(sentences), [id for item in found for id in item["frames"]])
+
+    def _events(self, query: Query, question: str) -> Answer:
+        events = self.store.events(kind=query.kind, **query.filters)
+        if not events:
+            action = f" that {query.kind}" if query.kind else ""
+            return Answer(f"The log has no {_thing(query)}{action}{_place_and_time(query)}.")
+        if query.latest:
+            events = events[-1:]
+        if query.kind and not query.latest:
+            text = _count_events(events, query.kind)
+        else:
+            text = _list([f"{day_of(event['time'])}: {event['text']}" for event in events])
+        return Answer(text, [event["frame_id"] for event in events])
+
+    def _alerts(self, query: Query, question: str) -> Answer:
+        alerts = self.store.alerts(rule=query.rule, **query.filters)
+        if not alerts:
+            return Answer(f"There were no such alerts{_place_and_time(query)}.")
+        if query.latest:
+            alerts = alerts[-1:]
+        lines = [f"{day_of(alert['time'])}: {alert['text']}" for alert in alerts]
+        if len(alerts) <= 2:
+            lines = [f"{line} {alert['recommendation']}" for line, alert in zip(lines, alerts)]
+        text = _list(lines)
+        if len(alerts) > 1:
+            text = f"{len(alerts)} alerts:\n{text}"
+        return Answer(text, [id for alert in alerts for id in alert["frames"]])
+
+    def _changes(self, query: Query, question: str) -> Answer:
+        day = query.start.date() if query.start else self.store.days()[-1]
+        changes = compare(self.store, day)
+        return Answer(changes.text, [id for item in changes.new for id in item["frames"]])
+
+    def _summary(self, query: Query, question: str) -> Answer:
+        between = {"start": query.start, "end": query.end}
+        summary = summarise(self.store, self.settings.property_name, self.ai, **between)
+        frames = [id for alert in self.store.alerts(**between) for id in alert["frames"]]
+        return Answer(summary.text, frames, written_by=summary.written_by)
+
+    # --- answers by meaning ---------------------------------------------------
+
+    def _search(self, query: Query, question: str) -> Answer:
+        # Only the place and time narrow the search. What to look for is a matter of meaning.
+        where_and_when = {name: query.filters[name] for name in ("zone", "start", "end", "hours")}
+        found = self.search.find(question, limit=LONGEST_LIST, **where_and_when)
+        lines = {
+            frame["id"]: f"Frame {frame['id']}, {day_of(frame['time'])} {clock(frame['time'])}, "
+            f"{frame['zone']}: {frame['description']}"
+            for frame in found
+        }
+        if self.ai:
+            with suppress(AIUnavailable):
+                return self._answer_with_ai(question, lines)
+        if not found:
+            return Answer("I found no frames about that.")
+        closest = list(lines)[:5]
+        return Answer(f"The closest frames are:\n{_list([lines[id] for id in closest])}", closest)
+
+    def _answer_with_ai(self, question: str, frames: dict[int, str]) -> Answer:
+        facts = collect_facts(self.store, self.settings.property_name)
+        content = "\n".join([facts, "", *frames.values(), "", f"Question: {question}"])
+        text = self.ai.ask(INSTRUCTIONS, content)
+        lists = re.findall(r"\bframes? ((?:\d+|[ ,-]|and)+)", text, re.IGNORECASE)
+        named = {int(number) for numbers in lists for number in re.findall(r"\d+", numbers)}
+        if not named <= set(frames) or not times_are_known(text, content):
+            raise AIUnavailable("The answer mentions a frame or a time that it was not given")
+        return Answer(text, list(named), written_by="Groq")
+
+
+# --- wording ------------------------------------------------------------------
+
+
+def _thing(query: Query) -> str:
+    """What was looked for: "blue truck"."""
+    return " ".join(filter(None, (query.colour, query.object))) or "person or vehicle"
+
+
+def _place_and_time(query: Query) -> str:
+    """Where and when: " at the garage on 22 Dec"."""
+    text = f" at the {query.zone}" if query.zone else ""
+    if query.start and query.end:
+        first, last = day_of(query.start), day_of(query.end)
+        text += f" on {first}" if first == last else f" from {first} to {last}"
+    if query.hours:
+        text += f" between {query.hours[0]:%H:%M} and {query.hours[1]:%H:%M}"
+    return text or " in the video"
+
+
+def _names(items: list[dict]) -> str:
+    """Each name once. A short list also says when."""
+    if len(items) > 2:
+        return names(items)
+    return join_words([f"{it['label']} ({period(it['first'], it['last'])})" for it in items])
+
+
+def _count_events(events: list[dict], kind: str) -> str:
+    """ "Blue Ford F150 entered 2 times: 22 Dec at 09:10 and 11:58."."""
+    lines = []
+    for card_id in dict.fromkeys(event["card_id"] for event in events):
+        own = [event for event in events if event["card_id"] == card_id]
+        days: dict[str, list[str]] = {}
+        for event in own:
+            days.setdefault(day_of(event["time"]), []).append(clock(event["time"]))
+        when = "; ".join(f"{day} at {join_words(clocks)}" for day, clocks in days.items())
+        lines.append(f"{own[0]['label']} {kind} {times_in_words(len(own))}: {when}.")
+    return _list(lines)
+
+
+def _list(lines: list[str]) -> str:
+    """One line as it is, several lines as a list."""
+    if len(lines) == 1:
+        return lines[0]
+    shown = [f"- {line}" for line in lines[:LONGEST_LIST]]
+    if len(lines) > LONGEST_LIST:
+        shown.append(f"- and {len(lines) - LONGEST_LIST} more")
+    return "\n".join(shown)
