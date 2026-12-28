@@ -5,40 +5,40 @@
 name = "Maple Yard"
 dock_lat = 40.0             # the drone dock is the map origin
 dock_lon = -100.0
-east = [-100, 100]          # allowed flying area, in metres from the dock
-north = [-80, 80]
+x = [-100, 100]             # allowed flying area, in metres from the dock
+y = [-80, 80]
 max_altitude_m = 60
 min_battery_pct = 20
 
-# Zones are rectangles, in metres east and north of the dock.
+# Zones are rectangles on the map, in metres from the dock: x to the right and y up.
 # "words" lists other ways a frame may name the zone.
 [[zones]]
 name = "main gate"
-east = [-25, 25]
-north = [-80, -50]
+x = [-25, 25]
+y = [-80, -50]
 words = ["gate", "entrance"]
 entrance = true             # visits start and end here
 
 [[zones]]
 name = "parking lot"
-east = [-90, -20]
-north = [-45, 30]
+x = [-90, -20]
+y = [-45, 30]
 words = ["parking", "car park"]
 
 [[zones]]
 name = "garage"
-east = [30, 90]
-north = [-45, 30]
+x = [30, 90]
+y = [-45, 30]
 
 [[zones]]
 name = "dock"
-east = [-15, 25]
-north = [-30, 20]
+x = [-15, 25]
+y = [-30, 20]
 
 [[zones]]
 name = "back fence"
-east = [-100, 100]
-north = [50, 80]
+x = [-100, 100]
+y = [50, 80]
 words = ["fence", "perimeter"]
 restricted = true           # nobody should be here, at any hour
 

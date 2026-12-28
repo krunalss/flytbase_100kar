@@ -1,5 +1,5 @@
 // Draws the simulated property from above, with the people and vehicles in it.
-// Positions are in metres from the drone dock. North is up, so y = -north.
+// Positions are in metres from the drone dock: x to the right and y up. SVG counts y down, so -y.
 
 const PAINT = {
   black: "#2b2d31", white: "#f5f5f1", grey: "#868d94", silver: "#c6ccd2", red: "#d4422f",
@@ -7,7 +7,7 @@ const PAINT = {
   dark: "#33363d",
 };
 
-// Where things stand in each zone: [east, north, heading in degrees].
+// Where things stand in each zone: [x, y, heading in degrees].
 const SPOTS = {
   "main gate": {
     entering: [2.4, -60, 0],
@@ -40,16 +40,16 @@ export function spotFor(card, zone, activity) {
 }
 
 /** A person or vehicle seen from above, painted in the colour the frame mentions. */
-export function icon(card, [east, north, heading = 0]) {
+export function icon(card, [x, y, heading = 0]) {
   const shape = card.kind === "person" ? person(card) : vehicle(card);
-  return `<g transform="translate(${east} ${-north}) rotate(${heading})">${shape}</g>`;
+  return `<g transform="translate(${x} ${-y}) rotate(${heading})">${shape}</g>`;
 }
 
 /** What the drone's camera sees: the property from its height, with the objects in the frame. */
 export function picture(frame, cards, night) {
   const width = Math.max(1.8 * (frame.altitude_m ?? 0), 24);
   const height = (width * 9) / 16;
-  const view = [frame.east - width / 2, -frame.north - height / 2, width, height];
+  const view = [frame.x - width / 2, -frame.y - height / 2, width, height];
   const seen = frame.objects.map((object) => {
     const card = cards.get(object.card_id);
     return { card, spot: spotFor(card, object.zone, object.activity) };
@@ -66,10 +66,10 @@ export const moves = (frame) =>
   frame.objects.some((object) => ["entering", "leaving"].includes(object.activity));
 
 /** A detection box with the object's name. */
-function tag(card, [east, north, heading = 0], viewWidth) {
+function tag(card, [middle, up, heading = 0], viewWidth) {
   const [w, l] = card.kind === "person" ? [4.4, 3.4] : SIZES[card.type] ?? SIZES.car;
   const [across, down] = heading % 180 ? [l + 1.4, w + 1.4] : [w + 1.4, l + 1.4];
-  const [x, y] = [east - across / 2, -north - down / 2];
+  const [x, y] = [middle - across / 2, -up - down / 2];
   const size = viewWidth / 34;
   return `<g class="tag"><rect x="${x}" y="${y}" width="${across}" height="${down}" rx=".6"
     stroke-width="${viewWidth / 200}"/><text x="${x}" y="${y - size * 0.45}" font-size="${size}"
@@ -131,13 +131,13 @@ const TREES = [
   [82, 43, 5], [-44, 74, 6], [-4, 75, 5], [44, 75, 6.5], [74, 74, 5], [-80, -56, 5], [-62, -50, 4],
   [-34, -55, 5.5], [30, -52, 5], [48, -57, 4], [70, -48, 6], [87, -58, 4.5], [-19, -47, 4], [18, -44, 3.6],
 ];
-const tree = ([east, north, r]) => `
-  <circle cx="${east + 0.8}" cy="${1 - north}" r="${r}" fill="rgba(30,50,20,.18)"/>
-  <circle cx="${east}" cy="${-north}" r="${r}" fill="#8fae78"/>
-  <circle cx="${east - r / 4}" cy="${-north - r / 4}" r="${r * 0.6}" fill="#a3bf8c"/>`;
+const tree = ([x, y, r]) => `
+  <circle cx="${x + 0.8}" cy="${1 - y}" r="${r}" fill="rgba(30,50,20,.18)"/>
+  <circle cx="${x}" cy="${-y}" r="${r}" fill="#8fae78"/>
+  <circle cx="${x - r / 4}" cy="${-y - r / 4}" r="${r * 0.6}" fill="#a3bf8c"/>`;
 
-const stallLines = (north) =>
-  Array.from({ length: 9 }, (_, i) => `M${-82.3 + i * 7} ${-north}v-10.5`).join("");
+const stallLines = (y) =>
+  Array.from({ length: 9 }, (_, i) => `M${-82.3 + i * 7} ${-y}v-10.5`).join("");
 
 /** The whole property, drawn once. The map and every picture show a part of it. */
 export const property = `

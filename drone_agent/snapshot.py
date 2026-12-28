@@ -24,13 +24,15 @@ def take_snapshot(patrol: Patrol, store: Store, ai: Groq | None = None) -> dict:
         "title": patrol.title,
         "about": patrol.about,
         "property": settings.property_name,
-        "area": {"east": settings.east, "north": settings.north},
+        "area": {"x": settings.x, "y": settings.y},
+        "view": settings.camera.view if settings.camera else 1.8,
+        "map": patrol.map,
         "night": [f"{settings.night_start:%H:%M}", f"{settings.night_end:%H:%M}"],
         "zones": [
             {
                 "name": zone.name,
-                "east": zone.east,
-                "north": zone.north,
+                "x": zone.x,
+                "y": zone.y,
                 "entrance": zone.entrance,
                 "restricted": zone.restricted,
             }
@@ -49,10 +51,8 @@ def take_snapshot(patrol: Patrol, store: Store, ai: Groq | None = None) -> dict:
             for day in days
             if (changes := compare(store, day)).before
         },
-        "frames": [
-            with_metres(frame, settings) | {"steps": explain(store, frame)} for frame in frames
-        ],
-        "path": [with_metres(reading, settings) for reading in store.telemetry()],
+        "frames": [on_map(frame, settings) | {"steps": explain(store, frame)} for frame in frames],
+        "path": [on_map(reading, settings) for reading in store.telemetry()],
         "cards": store.cards(),
         "events": store.events(),
         "alerts": [alert | {"frame_id": _frame_to_show(alert, frames)} for alert in store.alerts()],
@@ -69,10 +69,12 @@ def _frame_to_show(alert: dict, frames: list[dict]) -> int:
     return later[0] if later else frames[-1]["id"]
 
 
-def with_metres(row: dict, settings: Settings) -> dict:
-    """Swap the GPS position for metres from the dock, which the map can draw directly."""
+def on_map(row: dict, settings: Settings) -> dict:
+    """Swap the GPS position for metres from the dock, which the page can draw directly."""
     lat, lon = row.pop("lat"), row.pop("lon")
     if lat is not None:
-        east, north = settings.metres_from_dock(lat, lon)
-        row |= {"east": round(east, 1), "north": round(north, 1)}
+        x, y = settings.on_map(lat, lon)
+        row |= {"x": round(x, 1), "y": round(y, 1)}
+    if row["heading"] is not None and settings.camera:  # how far the picture is turned on the map
+        row["turn"] = round(row["heading"] + settings.camera.compass_error - settings.map_up, 1)
     return row

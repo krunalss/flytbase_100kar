@@ -101,6 +101,23 @@
         <button id="forget" class="plain-button" type="button" hidden>Start over</button>
       </section>
 
+      <section class="detect card" aria-labelledby="detect-title">
+        <h2 id="detect-title">Try the detector on your own picture</h2>
+        <p class="quiet">
+          The model that found everything above looks at your picture. It learned from drone pictures,
+          so one from high above works best. On its own it can take a lamp post for a person. The agent
+          above knows where the lamp posts are. Your picture is not kept.
+        </p>
+        <div class="chips">
+          <label>Choose a picture <input id="own-picture" type="file" accept="image/*" /></label>
+          <button id="this-frame" type="button">Use the frame that is shown above</button>
+        </div>
+        <figure id="detected" hidden>
+          <div></div>
+          <figcaption aria-live="polite"></figcaption>
+        </figure>
+      </section>
+
       <section class="index" aria-labelledby="index-title">
         <h2 id="index-title">Frame index</h2>
         <form id="search" class="filters">

@@ -1,5 +1,7 @@
 """Finding frames and events again by time, place, object or word."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from helpers import Watch, at
 
@@ -57,3 +59,9 @@ def test_all_truck_events(store):
 def test_frames_list_the_objects_in_them(store):
     (frame,) = store.frames(zone="parking lot")
     assert [item["label"] for item in frame["objects"]] == ["Red truck", "Silver sedan"]
+
+
+def test_many_visitors_can_read_at_the_same_time(patrol_store):
+    with ThreadPoolExecutor(16) as visitors:
+        counts = list(visitors.map(lambda _: len(patrol_store.frames()), range(64)))
+    assert counts == [44] * 64

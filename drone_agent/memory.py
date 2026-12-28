@@ -8,9 +8,13 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from .camera import apart
 from .models import Card, Detection, Event, Frame
 from .settings import Settings
 from .store import Store
+
+WALKING_PACE = 2  # metres a second
+SAME_SPOT = 3  # metres between two spots of a parked car, because GPS is never exact
 
 
 class PropertyMemory:
@@ -31,6 +35,8 @@ class PropertyMemory:
         is_new = card is None
         if is_new:
             card = self._new_card(seen, now, zone)
+        elif self._is_on_the_border(card, seen):
+            zone = card.zone  # do not report a move for a step across a line on the map
         taken.add(card.id)
 
         away = now - card.last_seen
@@ -39,29 +45,37 @@ class PropertyMemory:
             card.zone_since = now
         news = self._update_visit(card, seen.activity, zone, now)
         if news is None and (is_new or moved or away >= self.settings.relog_after):
-            news = "spotted"
+            place = self.settings.zone(zone)
+            news = "passed" if place and place.public else "spotted"
 
         self._learn_details(card, seen)
         card.zone, card.last_seen = zone, now
+        card.track, card.spot = seen.track, seen.spot
         card.sightings += 1
         self.store.save_card(card)
         self.store.add_sighting(frame, card, seen, zone, matched_on)
         if news is None:
             return card, None
-        place = f"at {zone}" if news == "spotted" else f"through {zone}"
-        text = f"{card.label} {news} {place}, {now:%H:%M}."
+        where = {"spotted": f"at {zone}", "passed": f"by on the {zone}"}
+        text = f"{card.label} {news} {where.get(news, f'through {zone}')}, {now:%H:%M}."
         return card, self.store.add_event(Event(now, news, zone, card.id, text, frame.id))
+
+    def follows(self, seen: Detection) -> bool:
+        """Is it something that the tracker followed here from an earlier frame?"""
+        return seen.track is not None and any(it.track == seen.track for it in self.cards.values())
 
     def _find(self, seen: Detection, now: datetime, taken: set[str]) -> tuple[Card | None, str]:
         """The best matching card, and what it matched on, such as "truck, blue"."""
         candidates = [c for c in self.cards.values() if c.id not in taken and c.kind == seen.kind]
-        if seen.track is not None:  # on real footage the tracker already knows who is who
+        if self.follows(seen):  # on real footage the tracker already knows who is who
             card = next((c for c in candidates if c.track == seen.track), None)
             return card, "track" if card else "new"
 
         best, best_score, matched_on = None, (-1, datetime.min), "new"
         for card in candidates:
             if card.kind == "person" and now - card.last_seen > self.settings.person_memory:
+                continue
+            if not _could_be_there(card, seen, now):
                 continue
             shared = shared_details(card, seen)
             if shared is not None and (len(shared), card.last_seen) > best_score:
@@ -84,7 +98,6 @@ class PropertyMemory:
             last_seen=now,
             zone=zone,
             zone_since=now,
-            track=seen.track,
         )
         self.cards[card.id] = card
         return card
@@ -94,6 +107,8 @@ class PropertyMemory:
     ) -> str | None:
         """Open or close a visit. Returns "entered", "left" or None."""
         place = self.settings.zone(zone)
+        if place is not None and place.public:
+            return None  # it only passes by, so this is not a visit
         at_entrance = place is not None and place.entrance
         just_seen = card.sightings > 0 and now - card.last_seen <= self.settings.revisit_gap
 
@@ -117,6 +132,10 @@ class PropertyMemory:
             card.on_site = True
         return None
 
+    def _is_on_the_border(self, card: Card, seen: Detection) -> bool:
+        zone = self.settings.zone(card.zone)
+        return seen.spot is not None and zone is not None and zone.contains(*seen.spot, margin=1)
+
     @staticmethod
     def _learn_details(card: Card, seen: Detection) -> None:
         """A closer look can add details: "Truck" becomes "Blue Ford F150"."""
@@ -127,6 +146,14 @@ class PropertyMemory:
             card.name = seen.name
         if card.type == "vehicle":
             card.type = seen.type
+
+
+def _could_be_there(card: Card, seen: Detection, now: datetime) -> bool:
+    """Real cars often look the same, so a car also has to stand where we saw it last."""
+    if card.spot is None or seen.spot is None:
+        return True
+    walked = WALKING_PACE * (now - card.last_seen).total_seconds() if card.kind == "person" else 0
+    return apart(card.spot, seen.spot) <= SAME_SPOT + walked
 
 
 def shared_details(card: Card, seen: Detection) -> list[str] | None:

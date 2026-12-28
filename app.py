@@ -8,7 +8,7 @@ from __future__ import annotations
 try:
     import spaces  # lends a Hugging Face GPU to one call at a time, and must come before torch
 
-    on_gpu = spaces.GPU(duration=15)
+    on_gpu = spaces.GPU(duration=10)
 except ImportError:
 
     def on_gpu(function):
@@ -125,7 +125,9 @@ def detect(picture: str) -> dict:
     if detector is None:
         raise Error("The detector is not installed here")
     found = detector.find(Image.open(io.BytesIO(base64.b64decode(picture))))
-    objects = [{"type": it.type, "confidence": it.confidence, "box": it.box} for it in found]
+    objects = [
+        {"kind": it.kind, "label": f"{it.type} {it.confidence:.0%}", "box": it.box} for it in found
+    ]
     return {"text": describe(found), "objects": objects}
 
 
@@ -135,6 +137,9 @@ def page() -> FileResponse:
 
 
 app.mount("/dashboard", StaticFiles(directory=DASHBOARD))
+for name, patrol in PATROLS.items():
+    if patrol.map:  # real footage: its pictures and the map
+        app.mount(f"/footage/{name}", StaticFiles(directory=patrol.folder))
 
 
 def _desk(name: str) -> Desk:

@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+Box = tuple[float, float, float, float]  # left, top, right, bottom: parts of the picture, 0 to 1
+Spot = tuple[float, float]  # metres to the right and up from the dock, on the property map
+
 
 @dataclass(frozen=True)
 class Telemetry:
@@ -15,6 +18,7 @@ class Telemetry:
     lon: float
     altitude_m: float
     battery_pct: float | None = None  # real footage may not record it
+    heading: float | None = None  # where the front points: 0 is north and 90 is east
 
 
 @dataclass
@@ -31,8 +35,8 @@ class Detection:
     zone: str | None = None  # set when the frame itself names the place
     track: int | None = None  # set by the tracker on real footage
     confidence: float | None = None
-    # Left, top, right and bottom, as parts of the picture from 0 to 1.
-    box: tuple[float, float, float, float] | None = None
+    box: Box | None = None
+    spot: Spot | None = None  # worked out from the box and the telemetry
 
     @property
     def label(self) -> str:
@@ -47,6 +51,7 @@ class Frame:
     time: datetime
     description: str = ""
     image: str | None = None
+    described_by: str | None = None  # "Groq" when a vision model wrote the description
     detections: list[Detection] | None = None  # None means "read them from the description"
 
 
@@ -68,6 +73,7 @@ class Card:
     on_site: bool = False
     sightings: int = 0
     track: int | None = None
+    spot: Spot | None = None
 
     @property
     def label(self) -> str:
@@ -79,7 +85,7 @@ class Event:
     """One line in the log, such as "Blue Ford F150 spotted at garage, 12:00."."""
 
     time: datetime
-    kind: str  # "entered", "left" or "spotted"
+    kind: str  # "entered", "left", "passed" or "spotted"
     zone: str
     card_id: str
     text: str

@@ -65,7 +65,7 @@ main { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24
 .hero, .index, #about { grid-column: 1 / -1; }
 .replay { grid-column: span 8; }
 .alerts { grid-column: span 4; }
-.memory, .try { grid-column: 1 / -1; }
+.memory, .try, .detect { grid-column: 1 / -1; }
 .ask { grid-column: span 7; }
 .log { grid-column: span 5; }
 @media (max-width: 1080px) {
@@ -91,12 +91,25 @@ main { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24
 .map figcaption { margin-top: 8px; display: flex; align-items: center; gap: 6px; }
 .key { width: 12px; height: 12px; border-radius: 4px; background: #4a5560; }
 .key.ghost { opacity: 0.35; margin-left: 12px; }
+.real .replay { grid-template-columns: 5fr 8fr; }
+.real .key { background: none; border: 2px solid var(--series); }
+.real .key.ghost { opacity: 1; border: 2px dashed var(--ink-2); }
 #map .zone { fill: transparent; stroke: rgba(25, 25, 25, 0.35); stroke-width: 0.6; stroke-dasharray: 2 2; }
 #map .zone.here { stroke: var(--brand); stroke: #1d3b2f; stroke-width: 1.2; stroke-dasharray: none; fill: rgba(255, 255, 255, 0.14); }
 #map text { font-size: 7px; font-weight: 600; fill: #23281f; paint-order: stroke; stroke: rgba(236, 241, 226, 0.85); stroke-width: 2; }
 #map .path { fill: none; stroke: #1d3b2f; stroke-width: 1; opacity: 0.45; }
 #map .footprint { fill: rgba(251, 179, 21, 0.2); stroke: #c98a00; stroke-width: 0.8; }
 #map .ghost { opacity: 0.42; }
+#map .mark { fill: rgba(37, 125, 224, 0.25); stroke: #fff; stroke-width: 1.3; paint-order: stroke; }
+#map .mark.person { fill: #fbb315; stroke: #191919; stroke-width: 1; }
+#map .ghost .mark { fill: none; stroke-dasharray: 3 2.4; }
+#map .walked { fill: none; stroke: #fbb315; stroke-width: 1.8; stroke-linejoin: round; }
+.real #map .ghost { opacity: 1; }
+.real #map .zone { stroke: rgba(255, 255, 255, 0.75); }
+.real #map .zone.here { stroke: #fff; fill: none; stroke-width: 1.6; }
+.real #map .path { stroke: #fff; opacity: 0.9; }
+.real #map .footprint { fill: none; stroke: #fbb315; stroke-width: 1.4; }
+.real #map { background: var(--wash); }
 #map .dark { fill: #0b1230; opacity: 0; transition: opacity 0.7s; pointer-events: none; }
 #map.night .dark { opacity: 0.38; }
 #map .drone { color: #1d3b2f; transition: transform 0.7s ease; }
@@ -110,6 +123,9 @@ main { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24
 .tag rect { fill: none; stroke: #fff; }
 .tag text { fill: #fff; stroke: rgba(0, 0, 0, 0.75); paint-order: stroke; stroke-linejoin: round; font-weight: 600; }
 .frame .tag text { display: none; }
+:is(img, canvas) + svg .tag text { font-size: 3.6px; stroke-width: 0.9; }
+:is(img, canvas) + svg .tag rect { stroke-width: 0.5; }
+:is(img, canvas) + svg .tag.person rect { stroke: #fbb315; }
 #map .alarm { fill: rgba(220, 60, 61, 0.25); stroke: var(--high); stroke-width: 1.4; }
 .player { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
 #play { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; }
@@ -135,7 +151,7 @@ main { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24
 .alert h3 svg { flex: none; margin-top: 1px; }
 .alert .meta { color: var(--ink-2); font-size: 12.5px; margin: 1px 0 0 26px; display: block; }
 .alert dl { display: none; margin: 8px 0 0 26px; gap: 6px; font-size: 13.5px; line-height: 1.42; }
-.alert[aria-current="true"] dl { display: grid; }
+.alert[aria-current="true"] dl, .few .alert dl { display: grid; }
 .alert dt { color: var(--ink-2); font-size: 12px; }
 .none { color: var(--ink-2); padding: 14px 0; }
 
@@ -164,8 +180,11 @@ input[type="time"] { background: var(--page); border: 1px solid var(--line); bor
 #ask input, #try [name="text"] { flex: 1; font-size: 16px; }
 form button { background: var(--brand); color: var(--on-brand); border: 0; border-radius: 10px; padding: 9px 20px; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.chips button { background: none; border: 1px solid var(--line-strong); border-radius: 99px; padding: 5px 12px; font-size: 13.5px; text-align: left; }
-.chips button:hover { background: var(--wash); }
+.chips button, .chips label { background: none; border: 1px solid var(--line-strong); border-radius: 99px; padding: 5px 12px; font-size: 13.5px; text-align: left; }
+.chips button:hover, .chips label:hover { background: var(--wash); }
+.chips label { cursor: pointer; }
+.chips label:focus-within { outline: 2px solid var(--series); outline-offset: 2px; }
+.chips input { position: absolute; width: 1px; opacity: 0; }
 #answer.waiting { opacity: 0.5; }
 #answer h3 { font-size: 14px; color: var(--ink-2); font-weight: 600; margin-top: 18px; }
 #answer .text { font-size: 17px; line-height: 1.45; margin-top: 4px; white-space: pre-line; }
@@ -189,6 +208,11 @@ form button { background: var(--brand); color: var(--on-brand); border: 0; borde
 #tried h3 small { display: block; font-weight: 400; color: var(--ink-2); font-size: 13px; }
 #tried .alert { margin-top: 10px; }
 
+#detected div { position: relative; max-width: 860px; border-radius: 10px; overflow: hidden; }
+#detected canvas { display: block; width: 100%; }
+#detected svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#detected figcaption { font-size: 17px; margin-top: 10px; }
+
 /* --- frames --- */
 .filters { flex-wrap: wrap; align-items: center; margin: 12px 0 16px; }
 .filters input { flex: 0 1 380px; background: var(--card); }
@@ -211,7 +235,7 @@ form button { background: var(--brand); color: var(--on-brand); border: 0; borde
 #tip { position: fixed; z-index: 9; pointer-events: none; background: var(--ink); color: var(--page); font-size: 13px; line-height: 1.4; border-radius: 8px; padding: 7px 10px; max-width: 280px; white-space: pre-line; }
 
 @media (max-width: 720px) {
-  .replay { grid-template-columns: 1fr; }
+  .replay, .real .replay { grid-template-columns: 1fr; }
   #numbers { gap: 22px; }
   .player { flex-wrap: wrap; }
   .track { flex-basis: 60%; }
@@ -219,7 +243,7 @@ form button { background: var(--brand); color: var(--on-brand); border: 0; borde
   #frames { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; }
 }
 @media (prefers-color-scheme: dark) {
-  #map, .shot > svg, #picture > svg { filter: brightness(0.88); }
+  #map, .shot, #picture { filter: brightness(0.88); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

@@ -25,7 +25,7 @@ TAKE_OFF = timedelta(seconds=25)  # from the dock to the first frame
 HOVER = timedelta(seconds=6)  # the drone is in place this long before a frame
 BATTERY_PER_MINUTE = 3.2  # a full charge lasts about half an hour
 
-# Where the drone hovers for each zone: metres east and north of the dock, and altitude.
+# Where the drone hovers for each zone: metres right and up from the dock on the map, and altitude.
 HOVER_POINTS = {
     "main gate": (0, -62, 28),
     "parking lot": (-55, -8, 35),
@@ -134,10 +134,10 @@ def _fly(settings: Settings, battery: float, stops: list[tuple[datetime, str]]) 
 
     readings, now = [], start
     while now <= stops[-1][0]:
-        east, north, altitude = _position_at(path, now)
+        x, y, altitude = _position_at(path, now)
         flown = (now - start).total_seconds()
         # A light, repeatable sway, so the track does not look ruled with a pencil.
-        lat, lon = settings.gps(east + math.sin(flown / 7), north + math.cos(flown / 9))
+        lat, lon = settings.gps(x + math.sin(flown / 7), y + math.cos(flown / 9))
         level = battery - BATTERY_PER_MINUTE * flown / 60
         readings.append(
             (now.isoformat(), f"{lat:.6f}", f"{lon:.6f}", f"{altitude:.1f}", f"{level:.1f}")

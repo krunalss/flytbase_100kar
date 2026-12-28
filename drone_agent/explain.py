@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from .store import Store
 from .wording import clock, day_of
+
+A_MOMENT = timedelta(seconds=5)
 
 
 def explain(store: Store, frame: dict) -> dict[str, list[str]]:
@@ -20,8 +24,11 @@ def _recall(store: Store, seen: dict, frame: dict) -> str:
     before = store.sighting_before(seen["card_id"], frame["id"])
     if before is None:
         return f"{seen['label']}: never seen before, so it gets a card"
+    away = datetime.fromisoformat(frame["time"]) - datetime.fromisoformat(before["time"])
+    if away <= A_MOMENT:
+        return f"{seen['label']}: seen just before, and known since {clock(before['first'])}"
     how = {
-        "track": "followed from frame to frame",
+        "track": "known by its place",
         "no details": "matched by place and time only",
     }.get(seen["matched_on"], f"known by {seen['matched_on']}")
     when = clock(before["time"])

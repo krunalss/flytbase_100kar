@@ -1,0 +1,63 @@
+# Settings for the real footage: an office car park in Denmark, filmed for the AU-AIR dataset.
+
+[property]
+name = "Aarhus Car Park"
+dock_lat = 56.20626         # not a real dock, just the point where the map starts
+dock_lon = 10.18795
+map_up = 74                 # the map is turned so that the building stands upright
+x = [-19, 17]
+y = [-11, 31]
+max_altitude_m = 60
+min_battery_pct = 20
+
+[camera]
+view = 1.19                 # metres of ground across the picture, for each metre of height
+compass_error = 10          # degrees; with this, parked cars stay in place while the drone moves
+
+[camera.lookalikes]         # spots where the detector is wrong, because from above...
+person = [[-2.1, 3.7], [-1.2, 12], [-1.5, 20]]  # lamp posts look like people
+vehicle = [[9.4, 10.2]]                         # and the bins look like a van
+
+[[zones]]
+name = "road"
+x = [-19, -9.4]
+y = [-11, 31]
+public = true               # whoever is here only passes by
+
+[[zones]]
+name = "driveway"
+x = [-9.4, 9.6]
+y = [-11, -0.9]
+
+[[zones]]
+name = "car park"
+x = [-1, 9.6]
+y = [-0.9, 22.5]
+max_stay_seconds = 60       # walking to a car takes less, also by day
+
+[[zones]]
+name = "main entrance"
+x = [6, 11]
+y = [22.5, 31]
+
+[[zones]]
+name = "lawn"
+x = [-9.4, 6]
+y = [-0.9, 31]
+
+[alerts]
+night_start = "22:00"
+night_end = "05:00"
+loiter_seconds = 60
+loiter_max_gap_seconds = 90
+after_hours_zones = ["driveway", "car park"]
+repeat_visits_per_day = 3
+incident_gap_minutes = 10
+authorised = ["security guard"]
+clear_of_people_m = 5       # the drone should not fly closer to being above someone
+
+[memory]
+person_minutes = 30
+revisit_minutes = 5
+relog_minutes = 30
+telemetry_max_age_seconds = 1

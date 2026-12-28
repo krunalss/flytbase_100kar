@@ -19,11 +19,11 @@ from .wording import clock, day_of
 
 # The alert rules, and the words people use for them.
 RULES = {
-    "night loitering": r"loiter\w*",
+    "loitering": r"loiter\w*",
     "perimeter breach": r"breach\w*|trespass\w*|intrusions?",
     "after-hours vehicle": r"after[- ]hours",
     "repeat visitor": r"repeat visitors?|keeps? coming back",
-    "drone safety": r"battery",
+    "drone safety": r"battery|drone safety|(?:fly|flew|flown|flying)(?: safe(?:ly)?)?",
 }
 
 
@@ -35,8 +35,9 @@ class Query:
     object: str | None = None  # "truck", "person", "Ford F150", "dark hoodie"
     colour: str | None = None
     zone: str | None = None
-    kind: str | None = None  # "entered" or "left"
+    kind: str | None = None  # "entered", "left" or "passed"
     rule: str | None = None
+    activity: str | None = None  # "parked"
     start: datetime | None = None
     end: datetime | None = None
     hours: tuple[time, time] | None = None  # a time of day, on any day
@@ -70,11 +71,13 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
     query = Query(intent="search")
     since_yesterday = reader.take(r"(?:since|from|than|to|with) (?:yesterday|the day before)")
     _read_time(reader, query, settings, today)
-    _read_object(reader, query)
-    for zone in settings.zones:
+    for zone in settings.zones:  # before the objects, or a "car park" would be a car
         if query.zone is None and reader.take(parser.zone_words(zone)):
             query.zone = zone.name
+    _read_object(reader, query)
 
+    if reader.take(r"parked|parking"):
+        query.activity = "parked"
     query.latest = reader.take(r"latest|last|most recent|currently|now") is not None
     changes = reader.take(
         r"chang\w+|differences?|what(?:'s| is| was) different|compared?|new|missing|gone"
@@ -89,6 +92,8 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.kind = "entered"
     elif reader.take(r"left|leaves?|leaving|exit\w*|depart\w*"):
         query.kind = "left"
+    elif reader.take(r"(?:pass|passed|passing|passes|drove|driving|drives?)(?: (?:by|past))?"):
+        query.kind = "passed"
     happened = reader.take(r"what(?: has)? happened|what went on")
     events = reader.take(r"events?|logs?|when|where|history|timeline|activity")
     objects = reader.take(r"objects?|things?|everything|how many|frames?|footage")
@@ -96,15 +101,18 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
     something = query.object or query.colour or query.zone
     if changes or since_yesterday:
         query.intent = "changes"
-    elif summary or (happened and not something):
+    elif summary or (happened and not something and not query.hours):
         query.intent = "summary"
     elif alerts or query.rule:
         query.intent = "alerts"
     elif query.kind or events or happened:
         query.intent = "events"
-    elif objects or something or query.start or query.hours:
+    elif objects or something or query.start or query.hours or query.activity:
         query.intent = "objects"
-    return query, query.intent != "search" and not reader.words_left()
+    # The index does not know what someone was doing. The sentences of the frames may.
+    asks_what_they_did = re.search(r"\bdo(?:ing)?\W*$", question.lower())
+    understood = not reader.words_left() and not asks_what_they_did
+    return query, understood and query.intent != "search"
 
 
 class _Reader:
@@ -187,7 +195,7 @@ def _read_time(reader: _Reader, query: Query, settings: Settings, today: date) -
         query.hours = (time.min, _time_of_day(match.groups()))
     elif match := reader.take(rf"(?:at|around|about) {_CLOCK}"):
         moment = datetime.combine(today, _time_of_day(match.groups()))
-        margin = timedelta(minutes=5)
+        margin = timedelta(minutes=1 if match[2] else 5)  # "at 09:20" is more exact than "at 9"
         query.hours = ((moment - margin).time(), (moment + margin).time())
 
 

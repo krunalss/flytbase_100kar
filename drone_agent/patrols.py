@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .agent import Result, SecurityAgent
-from .feeds import merge, read_frames, read_telemetry
-from .settings import MAPLE_YARD, ROOT, Settings
+from .feeds import add_detections, merge, read_frames, read_telemetry
+from .settings import CAR_PARK, MAPLE_YARD, ROOT, Settings
 from .store import Store
 
 
@@ -16,8 +16,9 @@ from .store import Store
 class Patrol:
     title: str
     config: Path
-    folder: Path  # holds frames.csv and telemetry.csv
+    folder: Path  # holds frames.csv and telemetry.csv, and detections.csv for real footage
     about: str = ""
+    map: str | None = None  # a picture of the whole flying area, in the folder
     questions: tuple[str, ...] = ()  # examples to ask
     tries: tuple[tuple[str, str, str], ...] = ()  # example frames: time, zone and sentence
 
@@ -29,10 +30,30 @@ class Patrol:
         """Play the patrol through the agent, one frame or telemetry reading at a time."""
         telemetry = read_telemetry(self.folder / "telemetry.csv")
         frames = read_frames(self.folder / "frames.csv")
+        if (detections := self.folder / "detections.csv").exists():
+            add_detections(frames, detections)
         return SecurityAgent(self.settings, store).run(merge(telemetry, frames))
 
 
 PATROLS = {
+    "real": Patrol(
+        title="Real drone footage",
+        config=CAR_PARK,
+        folder=ROOT / "data" / "auair",
+        about="Three minutes above an office car park in Aarhus, Denmark, with the drone's own "
+        "telemetry. From the AU-AIR dataset by Bozcan and Kayacan (2020), for non-commercial use. "
+        "The map is stitched from the video.",
+        map="map.webp",
+        questions=(
+            "What objects were in the video?",
+            "Show all truck events",
+            "How many vehicles passed by?",
+            "Which cars are parked?",
+            "What did the person in the white shirt do?",
+            "Did the drone fly safely?",
+            "Where are the blue bins?",
+        ),
+    ),
     "simulated": Patrol(
         title="Simulated patrol",
         config=MAPLE_YARD,
