@@ -75,6 +75,11 @@ cars are gone, because they were never in one place for long.
   the facts together with the picture, and has to keep them.
 - **Three visitors at once broke the page.** They shared one database connection. A test now reads from
   it in 16 threads.
+- **The free GPU said no.** Hugging Face lends it to each visitor for two minutes a day, so trying the
+  detector could fail. Now the processor of the Space takes over. It needs about half a second for a
+  picture.
+- **"Where was the drone at 09:19?" got a list of cars.** Trying 75 new questions in a visitor's own
+  words showed answers like that. Such questions now go to the search by meaning.
 - **A new version of a package broke the search** in a clean installation. The tests on GitHub caught
   it before it reached the live demo, and the version is now fixed in the requirements.
 
@@ -127,9 +132,9 @@ real clip.
   search by meaning and the hosting. Claude, an AI model by Anthropic, proposed the options, and wrote
   the code, the tests and these documents.
 - **Inside it.** A detector from Hugging Face finds people and vehicles. `qwen/qwen3.8-27b` on Groq
-  describes them. `openai/gpt-oss-120b` on Groq writes the summary and answers open questions, but
-  only from facts in the index. An answer that names a time or a frame it was not given is thrown
-  away.
+  describes them. `openai/gpt-oss-120b` on Groq writes the summary and answers open questions. When its
+  free limit is used up, the smaller `gpt-oss-20b` takes over. Both only get facts from the index, and
+  an answer that names a time or a frame it was not given is thrown away.
 
 ## What would come next
 

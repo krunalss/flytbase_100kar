@@ -31,17 +31,18 @@ RULES = {
 class Query:
     """What to look for, where and when."""
 
-    intent: str  # "objects", "events", "alerts", "changes", "summary" or "search"
+    intent: str  # "objects", "events", "alerts", "frames", "changes", "summary" or "search"
     object: str | None = None  # "truck", "person", "Ford F150", "dark hoodie"
     colour: str | None = None
     zone: str | None = None
     kind: str | None = None  # "entered", "left" or "passed"
     rule: str | None = None
+    severity: str | None = None  # "high", "medium" or "low"
     activity: str | None = None  # "parked"
     start: datetime | None = None
     end: datetime | None = None
     hours: tuple[time, time] | None = None  # a time of day, on any day
-    latest: bool = False  # only the most recent one
+    only: str | None = None  # the "first" or the "last" one
 
     @property
     def filters(self) -> dict:
@@ -54,9 +55,7 @@ class Query:
         parts = [self.intent]
         for name in (field.name for field in fields(self)[1:]):
             value = getattr(self, name)
-            if name == "latest" and value:
-                parts.append("latest only")
-            elif isinstance(value, datetime):
+            if isinstance(value, datetime):
                 parts.append(f"{name}: {day_of(value)} {clock(value)}")
             elif isinstance(value, tuple):
                 parts.append(f"{name}: {value[0]:%H:%M} to {value[1]:%H:%M}")
@@ -78,14 +77,23 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
 
     if reader.take(r"parked|parking"):
         query.activity = "parked"
-    query.latest = reader.take(r"latest|last|most recent|currently|now") is not None
+    if reader.take(r"first|earliest"):
+        query.only = "first"
+    elif reader.take(r"latest|last|most recent|currently|now"):
+        query.only = "last"
     changes = reader.take(
         r"chang\w+|differences?|what(?:'s| is| was) different|compared?|new|missing|gone"
     )
-    summary = reader.take(r"summary|summari[sz]e|overview|recap|sum up")
+    summary = reader.take(
+        r"summary|summari[sz]e|overview|recap|sum up|describe the video|what is the video about"
+    )
+    reader.take(r"in (?:one|a|a single|a few) (?:sentences?|words|lines?)|briefly|short")
     query.rule = next((rule for rule, words in RULES.items() if reader.take(words)), None)
+    severity = r"(high|medium|low)(?:[- ](?:severity|risk|priority))? (?=alert)"
+    if not query.rule and (match := reader.take(severity)):
+        query.severity = match[1]
     alerts = reader.take(
-        r"alerts?|alarms?|warnings?|incidents?|suspicious|unusual|strange|threats?"
+        r"alerts?|alarms?|warnings?|incidents?|flagged|suspicious|unusual|strange|threats?"
         r"|what (?:should|can) (?:i|we) do|recommend\w*|advice"
     )
     if reader.take(r"enter\w*|entries|arriv\w+|c[ao]me in|visit(?:s|ed)?"):
@@ -94,9 +102,15 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.kind = "left"
     elif reader.take(r"(?:pass|passed|passing|passes|drove|driving|drives?)(?: (?:by|past))?"):
         query.kind = "passed"
-    happened = reader.take(r"what(?: has)? happened|what went on")
-    events = reader.take(r"events?|logs?|when|where|history|timeline|activity")
-    objects = reader.take(r"objects?|things?|everything|how many|frames?|footage")
+    happened = reader.take(r"what(?: has)? happened|what went on|what(?:'s| is| was) going on")
+    frames = reader.take(
+        r"how many (?:frames|pictures|images|photos)|how long (?:is|was) the (?:video|footage)"
+    )
+    events = reader.take(r"events?|logs?|when|what time|where|history|timeline|activity")
+    reader.take(r"appear(?:ed)?")
+    objects = reader.take(
+        r"how many(?: objects| things)?|objects?|things?|everything|frames?|footage|see|saw|seen"
+    )
 
     something = query.object or query.colour or query.zone
     if changes or since_yesterday:
@@ -105,21 +119,26 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.intent = "summary"
     elif alerts or query.rule:
         query.intent = "alerts"
-    elif query.kind or events or happened:
+    elif frames:
+        query.intent = "frames"
+    elif query.kind or events or happened or query.only:
         query.intent = "events"
     elif objects or something or query.start or query.hours or query.activity:
         query.intent = "objects"
-    # The index does not know what someone was doing. The sentences of the frames may.
-    asks_what_they_did = re.search(r"\bdo(?:ing)?\W*$", question.lower())
-    understood = not reader.words_left() and not asks_what_they_did
-    return query, understood and query.intent != "search"
+    # The index has no exact answer to these, but the frames may say what someone was doing, where
+    # the drone was, or what is parked now.
+    by_meaning = re.search(r"\bdo(?:ing)?\W*$|where (?:is|was) the drone", question.lower())
+    if by_meaning or (query.activity and query.only) or reader.words_left():
+        return query, False
+    return query, query.intent != "search"
 
 
 class _Reader:
     """Takes parts out of a question, so that we can see what is left."""
 
     FILLER = frozenset(
-        "day different drone kind kinds patrol property seen time times type types video".split()
+        "count day detected different drone here indexed kind kinds log number patrol property "
+        "raised recorded seen time times total track tracked type types video".split()
     )
 
     def __init__(self, question: str):

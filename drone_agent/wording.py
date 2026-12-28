@@ -33,7 +33,7 @@ def day_of(moment: date | datetime | str) -> str:
     return f"{moment.day} {moment:%b}"
 
 
-def period(first: str, last: str) -> str:
+def period(first: datetime | str, last: datetime | str) -> str:
     """ "22 Dec 09:10 to 14:15"."""
     start = f"{day_of(first)} {clock(first)}"
     if (day_of(first), clock(first)) == (day_of(last), clock(last)):

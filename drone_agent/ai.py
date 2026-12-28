@@ -18,6 +18,9 @@ from .settings import ROOT
 
 URL = "https://api.groq.com/openai/v1/chat/completions"
 WRITER = "openai/gpt-oss-120b"  # writes the summary and the answers to open questions
+SPARE_WRITER = (
+    "openai/gpt-oss-20b"  # smaller, takes over when the free limit of the first is used up
+)
 VISION = "qwen/qwen3.8-27b"  # describes real video frames
 SAVED_ANSWERS = ROOT / "data" / "ai_answers.json"
 
@@ -27,6 +30,10 @@ OPTIONS = {WRITER: {"reasoning_effort": "low"}, VISION: {"reasoning_effort": "no
 
 class AIUnavailable(Exception):
     """No key, no connection, or the free limit is used up. Callers fall back to plain code."""
+
+
+class LimitReached(AIUnavailable):
+    """The free limit of one model is used up. Another model may still answer."""
 
 
 class Groq:
@@ -52,10 +59,9 @@ class Groq:
             **OPTIONS[model],
             **options,
         }
-        body = json.dumps(request, sort_keys=True)
-        name = hashlib.sha256(body.encode()).hexdigest()[:16]
+        name = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()[:16]
         if name not in self.answers:
-            self.answers[name] = self._send(body)
+            self.answers[name] = self._new_answer(request)
             if self.record:
                 text = json.dumps(self.answers, indent=1, ensure_ascii=False, sort_keys=True)
                 self.saved.write_text(text + "\n", encoding="utf-8")
@@ -71,12 +77,20 @@ class Groq:
             raise AIUnavailable("The model did not return a JSON object")
         return answer
 
-    def _send(self, body: str) -> str:
+    def _new_answer(self, request: dict) -> str:
+        try:
+            return self._send(request)
+        except LimitReached:
+            if request["model"] != WRITER or self.record:
+                raise
+            return self._send({**request, "model": SPARE_WRITER})
+
+    def _send(self, request: dict) -> str:
         if not self.key:
             raise AIUnavailable("GROQ_API_KEY is not set")
-        request = urllib.request.Request(
+        call = urllib.request.Request(
             URL,
-            body.encode(),
+            json.dumps(request).encode(),
             {
                 "Authorization": f"Bearer {self.key}",
                 "Content-Type": "application/json",
@@ -84,21 +98,24 @@ class Groq:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(call, timeout=30) as response:
                 reply = json.load(response)
             return _plain(reply["choices"][0]["message"]["content"])
         except urllib.error.HTTPError as error:
+            if error.code != 429:
+                raise AIUnavailable(f"Groq did not answer: {error}") from error
             wait = float(error.headers.get("Retry-After") or 0)
-            if error.code == 429 and self.record and 0 < wait <= 90:
+            if self.record and 0 < wait <= 90:
                 time.sleep(wait + 1)
-                return self._send(body)
-            raise AIUnavailable(f"Groq did not answer: {error}") from error
+                return self._send(request)
+            raise LimitReached(f"Groq did not answer: {error}") from error
         except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
             raise AIUnavailable(f"Groq did not answer: {error}") from error
 
 
 def _plain(text: str) -> str:
     """Swap the typographic characters that models like for the ones on a keyboard."""
-    for fancy, simple in {"\u2011": "-", "\u202f": " ", " \u2014 ": ", ", "\u2019": "'"}.items():
+    simpler = {"\u2011": "-", "\u202f": " ", " \u2014 ": ", ", "\u2019": "'", "【": " (", "】": ")"}
+    for fancy, simple in simpler.items():
         text = text.replace(fancy, simple)
     return text.strip()
