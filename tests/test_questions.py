@@ -55,7 +55,8 @@ def test_how_many_times_did_the_truck_enter(analyst):
 
 def test_show_all_truck_events(ask):
     lines = ask("Show all truck events").splitlines()
-    assert len(lines) == 6
+    assert lines[0] == "6 events:"
+    assert len(lines) == 7
     assert "- 22 Dec: Blue Ford F150 spotted at garage, 12:00." in lines
 
 
@@ -63,8 +64,18 @@ def test_who_was_there_at_midnight(ask):
     assert "Person in dark hoodie" in ask("Who was at the main gate at midnight?")
 
 
+def test_counting_frames(ask):
+    assert ask("How many frames were indexed?") == "44 frames, 21 Dec 08:00 to 22 Dec 22:48."
+    assert ask("How many frames show the truck?").startswith("6 frames with a truck")
+
+
 def test_what_should_we_do(ask):
     assert "send a guard" in ask("What should we do about the grey van?").lower()
+
+
+def test_one_alert_comes_with_its_reason(ask):
+    assert "limit" in ask("Why was there a battery alert?")
+    assert ask("What was the first alert?").startswith("22 Dec: Person loitering at main gate")
 
 
 def test_what_changed(ask):
@@ -96,7 +107,7 @@ def test_when_nobody_saw_it_arrive_the_answer_says_what_is_known(ask):
         ("Alerts between 9 and 11:30", {"intent": "alerts", "hours": (time(9), time(11, 30))}),
         ("Show the high severity alerts", {"intent": "alerts", "severity": "high"}),
         ("When did the red car leave?", {"colour": "red", "kind": "left", "intent": "events"}),
-        ("Where was the F150 last seen?", {"object": "Ford F150", "latest": True}),
+        ("Where was the F150 last seen?", {"object": "Ford F150", "only": "last"}),
         ("Who wore the dark hoodie?", {"object": "dark hoodie"}),
     ],
 )

@@ -76,7 +76,7 @@ def test_one_visitor_cannot_use_up_the_ai_limit(web, monkeypatch):
     import app
 
     monkeypatch.setattr(app, "NEW_ANSWERS_PER_HOUR", 1)
-    monkeypatch.setattr(Groq, "_send", lambda self, body: "I saw nothing like that.")
+    monkeypatch.setattr(Groq, "_send", lambda self, request: "I saw nothing like that.")
 
     def who_answers(text: str) -> str:
         return web.post("/api/patrols/simulated/ask", json={"text": text}).json()["written_by"]

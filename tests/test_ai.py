@@ -44,6 +44,16 @@ def test_used_up_limit_becomes_a_clear_error(tmp_path, monkeypatch):
         Groq("key", saved=tmp_path / "answers.json").ask("Be brief.", "Hello")
 
 
+def test_a_second_model_takes_over_when_the_limit_is_used_up(tmp_path, monkeypatch):
+    def only_the_spare_one(call, **kwargs):
+        if json.loads(call.data)["model"] == ai.WRITER:
+            raise urllib.error.HTTPError(ai.URL, 429, "Too Many Requests", {}, None)
+        return reply("Hi there")
+
+    monkeypatch.setattr(ai.urllib.request, "urlopen", only_the_spare_one)
+    assert Groq("key", saved=tmp_path / "answers.json").ask("Be brief.", "Hello") == "Hi there"
+
+
 def test_broken_json_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(ai.urllib.request, "urlopen", lambda *args, **kwargs: reply("not json"))
     with pytest.raises(AIUnavailable, match="JSON"):

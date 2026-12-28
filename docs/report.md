@@ -132,9 +132,9 @@ real clip.
   search by meaning and the hosting. Claude, an AI model by Anthropic, proposed the options, and wrote
   the code, the tests and these documents.
 - **Inside it.** A detector from Hugging Face finds people and vehicles. `qwen/qwen3.8-27b` on Groq
-  describes them. `openai/gpt-oss-120b` on Groq writes the summary and answers open questions, but
-  only from facts in the index. An answer that names a time or a frame it was not given is thrown
-  away.
+  describes them. `openai/gpt-oss-120b` on Groq writes the summary and answers open questions. When its
+  free limit is used up, the smaller `gpt-oss-20b` takes over. Both only get facts from the index, and
+  an answer that names a time or a frame it was not given is thrown away.
 
 ## What would come next
 

@@ -87,34 +87,44 @@ class Analyst:
             if query.kind in ("entered", "left"):  # "left the garage", not "left at the garage"
                 where = where.replace(" at the ", " the ")
             text = f"The log has no {_thing(query)}{action}{where}."
-            others = self.store.events(**query.filters) if query.kind and query.object else []
+            others = []
+            if query.kind and (query.object or query.zone):  # seen, but not coming or going
+                others = self.store.events(**query.filters)
             if others:
                 text += f" It has this:\n{_list([_log_line(event) for event in others])}"
             return Answer(text, [event["frame_id"] for event in others])
-        if query.latest:
-            events = events[-1:]
+        events = _pick(events, query)
         if query.kind == "passed":
             each = join_words([f"{it['label']} ({clock(it['time'])})" for it in events])
             text = f"{count_of(len(events), query.object or 'vehicle')} passed by: {each}."
-        elif query.kind and not query.latest:
+        elif query.kind and not query.only:
             text = _count_events(events, query.kind)
         else:
             text = _list([_log_line(event) for event in events])
+            if len(events) > 1:
+                text = f"{count_of(len(events), 'event')}:\n{text}"
         return Answer(text, [event["frame_id"] for event in events])
 
     def _alerts(self, query: Query, question: str) -> Answer:
         alerts = self.store.alerts(rule=query.rule, severity=query.severity, **query.filters)
         if not alerts:
             return Answer(f"There were no such alerts{_place_and_time(query)}.")
-        if query.latest:
-            alerts = alerts[-1:]
-        lines = [f"{day_of(alert['time'])}: {alert['text']}" for alert in alerts]
-        if len(alerts) <= 2:
-            lines = [f"{line} {alert['recommendation']}" for line, alert in zip(lines, alerts)]
-        text = _list(lines)
-        if len(alerts) > 1:
+        alerts = _pick(alerts, query)
+        text = _list([_log_line(alert) for alert in alerts])
+        if len(alerts) == 1:
+            text += f" {alerts[0]['reason']} {alerts[0]['recommendation']}"
+        else:
             text = f"{len(alerts)} alerts:\n{text}"
         return Answer(text, [id for alert in alerts for id in alert["frames"]])
+
+    def _frames(self, query: Query, question: str) -> Answer:
+        frames = self.store.frames(**query.filters)
+        if not frames:
+            return Answer(f"I found no frames with a {_thing(query)}{_place_and_time(query)}.")
+        what = f" with a {_thing(query)}" if query.object or query.colour else ""
+        when = period(frames[0]["time"], frames[-1]["time"])
+        text = f"{count_of(len(frames), 'frame')}{what}, {when}."
+        return Answer(text, [frame["id"] for frame in frames])
 
     def _changes(self, query: Query, question: str) -> Answer:
         day = query.start.date() if query.start else self.store.days()[-1]
@@ -190,8 +200,10 @@ def _place_and_time(query: Query) -> str:
     """Where and when: " at the garage on 22 Dec"."""
     text = f" at the {query.zone}" if query.zone else ""
     if query.start and query.end:
-        first, last = day_of(query.start), day_of(query.end)
-        text += f" on {first}" if first == last else f" from {first} to {last}"
+        if query.start.date() == query.end.date():
+            text += f" on {day_of(query.start)}"
+        else:
+            text += f" from {period(query.start, query.end)}"
     if query.hours:
         text += f" between {query.hours[0]:%H:%M} and {query.hours[1]:%H:%M}"
     return text or " in the video"
@@ -215,6 +227,11 @@ def _count_events(events: list[dict], kind: str) -> str:
         when = "; ".join(f"{day} at {join_words(clocks)}" for day, clocks in days.items())
         lines.append(f"{own[0]['label']} {kind} {times_in_words(len(own))}: {when}.")
     return _list(lines)
+
+
+def _pick(found: list[dict], query: Query) -> list[dict]:
+    """Only the first or the last one, if the question asks for that."""
+    return {"first": found[:1], "last": found[-1:]}.get(query.only, found)
 
 
 def _log_line(event: dict) -> str:

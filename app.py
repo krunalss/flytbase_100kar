@@ -56,10 +56,10 @@ class SharedGroq(Groq):
     """Saved answers are free for everyone. New ones are limited for each visitor, so nobody uses
     up the free daily limit alone. After that, the index answers without AI."""
 
-    def _send(self, body: str) -> str:
+    def _new_answer(self, request: dict) -> str:
         if visitor.get() and not _may_ask_more(visitor.get()):
             raise AIUnavailable("This visitor has asked a lot in the last hour")
-        return super()._send(body)
+        return super()._new_answer(request)
 
 
 class Desk:
