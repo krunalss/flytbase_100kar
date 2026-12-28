@@ -78,7 +78,7 @@ To run the tests: `pip install pytest`, then `pytest`.
 | `dashboard/`, `app.py` | The web page and its server |
 | `config/` | Zones, limits and names, one file for each property |
 | `data/` | The two patrols and the saved AI answers |
-| `scripts/` | How the two patrols, the map and the saved answers were made |
+| `scripts/` | How the two patrols, the map and the saved answers were made, and a speed test |
 | `tests/` | What the agent must do, as readable examples |
 
 ## Credits

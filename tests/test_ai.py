@@ -27,7 +27,7 @@ def test_without_a_key_it_says_so(tmp_path):
 def test_saved_answer_is_reused_without_a_key(tmp_path, monkeypatch):
     file = tmp_path / "answers.json"
     monkeypatch.setattr(
-        ai.urllib.request, "urlopen", lambda *args, **kwargs: reply("Hi\u202fthere")
+        ai.urllib.request, "urlopen", lambda *args, **kwargs: reply("Hi\u202fthere\u200b")
     )
     assert Groq("key", saved=file, record=True).ask("Be brief.", "Hello") == "Hi there"
     assert Groq(saved=file).ask("Be brief.", "Hello") == "Hi there"
