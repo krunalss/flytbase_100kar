@@ -1,0 +1,20 @@
+[project]
+name = "drone-security-agent"
+version = "1.0.0"
+description = "Watches drone video and telemetry, remembers what it saw, and raises security alerts."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/make_simulated_patrol.py" = ["E501"]  # one frame per line reads best

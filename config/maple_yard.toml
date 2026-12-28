@@ -1,0 +1,59 @@
+# Settings for the demo property. "Maple Yard" and its coordinates are made up.
+# Everything you may want to change (zones, alert limits, memory limits) is here.
+
+[property]
+name = "Maple Yard"
+dock_lat = 40.0             # the drone dock is the map origin
+dock_lon = -100.0
+east = [-100, 100]          # allowed flying area, in metres from the dock
+north = [-80, 80]
+max_altitude_m = 60
+min_battery_pct = 20
+
+# Zones are rectangles, in metres east and north of the dock.
+# "words" lists other ways a frame may name the zone.
+[[zones]]
+name = "main gate"
+east = [-25, 25]
+north = [-80, -50]
+words = ["gate", "entrance"]
+entrance = true             # visits start and end here
+
+[[zones]]
+name = "parking lot"
+east = [-90, -20]
+north = [-45, 30]
+words = ["parking", "car park"]
+
+[[zones]]
+name = "garage"
+east = [30, 90]
+north = [-45, 30]
+
+[[zones]]
+name = "dock"
+east = [-15, 25]
+north = [-30, 20]
+
+[[zones]]
+name = "back fence"
+east = [-100, 100]
+north = [50, 80]
+words = ["fence", "perimeter"]
+restricted = true           # nobody should be here, at any hour
+
+[alerts]
+night_start = "22:00"
+night_end = "05:00"
+loiter_seconds = 60
+loiter_max_gap_seconds = 45 # a longer gap between frames restarts the clock
+after_hours_zones = ["main gate", "garage"]
+repeat_visits_per_day = 3
+incident_gap_minutes = 10   # the same alert stays quiet while its incident goes on
+authorised = ["security guard"]
+
+[memory]
+person_minutes = 30         # people change clothes, so forget a person's look after this
+revisit_minutes = 5         # an entry this soon after the last sighting is the same visit
+relog_minutes = 30          # log a parked vehicle again only after this long
+telemetry_max_age_seconds = 30
