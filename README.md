@@ -12,7 +12,7 @@ vehicle, so it can say things that no single frame shows:
 ## Try it
 
 ```
-pip install numpy wordllama
+pip install -r requirements.txt
 python -m drone_agent run
 python -m drone_agent show --object truck
 python -m drone_agent ask "Did anyone try to break in?"
