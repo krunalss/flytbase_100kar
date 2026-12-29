@@ -137,21 +137,20 @@ class Store:
     #   colour       "blue"
     # Any other name must match its column exactly, such as kind="entered".
 
-    def frames(self, *, words: str | None = None, **filters) -> list[dict]:
+    def frames(self, *, ids: list[int] | None = None, **filters) -> list[dict]:
         """Frames in time order, each with the objects seen in it."""
-        if filters.get("object") or filters.get("colour"):
-            seen = _Where("s", **filters)
-            where = _Where("f")
-            where.add(f"f.id IN (SELECT s.frame_id FROM {_SIGHTINGS} {seen.sql})", *seen.values)
-        else:
-            where = _Where("f", **filters)
-        if words:
-            quoted = " ".join(f'"{word}"' for word in words.replace('"', " ").split())
-            where.add("f.id IN (SELECT rowid FROM frame_words WHERE frame_words MATCH ?)", quoted)
+        where = _which_frames(**filters)
+        if ids is not None:
+            where.add(f"f.id IN ({', '.join('?' * len(ids))})", *ids)
         rows = self._rows(f"SELECT f.* FROM frames f {where.sql} ORDER BY f.time, f.id", where)
         for row in rows:
             row["objects"] = self.objects_in(row["id"])
         return rows
+
+    def frame_ids(self, **filters) -> set[int]:
+        """Only the numbers of the frames that fit, which is quick for a long video too."""
+        where = _which_frames(**filters)
+        return {row["id"] for row in self._rows(f"SELECT f.id FROM frames f {where.sql}", where)}
 
     def objects_in(self, frame_id: int) -> list[dict]:
         """Every person and vehicle in one frame."""
@@ -215,6 +214,14 @@ class Store:
     def vectors(self) -> list[tuple[int, bytes]]:
         rows = self._rows("SELECT frame_id, vector FROM frame_vectors")
         return [(row["frame_id"], row["vector"]) for row in rows]
+
+    def frames_without_vector(self) -> list[tuple[int, str]]:
+        """The number and the description of each frame that is new to the search by meaning."""
+        rows = self._rows(
+            "SELECT id, description FROM frames"
+            " WHERE id NOT IN (SELECT frame_id FROM frame_vectors)"
+        )
+        return [(row["id"], row["description"]) for row in rows]
 
     # --- property memory ------------------------------------------------------
 
@@ -331,6 +338,20 @@ class _Where:
     @property
     def sql(self) -> str:
         return f"WHERE {' AND '.join(self.conditions)}" if self.conditions else ""
+
+
+def _which_frames(words: str | None = None, **filters) -> _Where:
+    """The filters for frames. An object or a colour is a matter of what was seen in them."""
+    if filters.get("object") or filters.get("colour"):
+        seen = _Where("s", **filters)
+        where = _Where("f")
+        where.add(f"f.id IN (SELECT s.frame_id FROM {_SIGHTINGS} {seen.sql})", *seen.values)
+    else:
+        where = _Where("f", **filters)
+    if words:
+        quoted = " ".join(f'"{word}"' for word in words.replace('"', " ").split())
+        where.add("f.id IN (SELECT rowid FROM frame_words WHERE frame_words MATCH ?)", quoted)
+    return where
 
 
 def _with_frame_list(rows: list[dict]) -> list[dict]:

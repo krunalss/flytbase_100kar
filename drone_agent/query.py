@@ -23,15 +23,23 @@ RULES = {
     "perimeter breach": r"breach\w*|trespass\w*|intrusions?",
     "after-hours vehicle": r"after[- ]hours",
     "repeat visitor": r"repeat visitors?|keeps? coming back",
-    "drone safety": r"battery|drone safety|(?:fly|flew|flown|flying)(?: safe(?:ly)?)?",
+    "drone safety": r"drone safety(?: (?:issue|problem)s?)?|(?:fly|flew|flown|flying) safe(?:ly)?"
+    r"|low (?:on )?battery|battery (?:\w+ )?low|battery (?=alert|warning)",
 }
+# What the telemetry tells: where the drone was, how high, and how full its battery was.
+TELEMETRY = (
+    r"where (?:is|was|did) the drone(?: go)?|drone's (?:position|location)"
+    r"|(?:position|location) of the drone|how high|(?:(?:highest|lowest) )?(?:altitude|height)"
+    r"|fly|flew|flown|flying|telemetry(?: (?:say|data))?"
+    r"|(?:how much )?battery(?: (?:level|charge))?(?: (?:is|was))?(?: left)?"
+)
 
 
 @dataclass
 class Query:
     """What to look for, where and when."""
 
-    intent: str  # "objects", "events", "alerts", "frames", "changes", "summary" or "search"
+    intent: str  # "objects", "events", "alerts", "drone", "frames", "changes", "summary", "search"
     object: str | None = None  # "truck", "person", "Ford F150", "dark hoodie"
     colour: str | None = None
     zone: str | None = None
@@ -89,6 +97,9 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
     )
     reader.take(r"in (?:one|a|a single|a few) (?:sentences?|words|lines?)|briefly|short")
     query.rule = next((rule for rule, words in RULES.items() if reader.take(words)), None)
+    drone = False
+    while reader.take(TELEMETRY):
+        drone = True
     severity = r"(high|medium|low)(?:[- ](?:severity|risk|priority))? (?=alert)"
     if not query.rule and (match := reader.take(severity)):
         query.severity = match[1]
@@ -119,26 +130,31 @@ def read_question(question: str, settings: Settings, today: date) -> tuple[Query
         query.intent = "summary"
     elif alerts or query.rule:
         query.intent = "alerts"
+    elif drone:
+        query.intent = "drone"
     elif frames:
         query.intent = "frames"
     elif query.kind or events or happened or query.only:
         query.intent = "events"
     elif objects or something or query.start or query.hours or query.activity:
         query.intent = "objects"
-    # The index has no exact answer to these, but the frames may say what someone was doing, where
-    # the drone was, or what is parked now.
-    by_meaning = re.search(r"\bdo(?:ing)?\W*$|where (?:is|was) the drone", question.lower())
-    if by_meaning or (query.activity and query.only) or reader.words_left():
-        return query, False
-    return query, query.intent != "search"
+    # The index has no exact answer to "What were they doing?", "What is parked now?" or "When did
+    # the drone fly over the garage?".
+    by_meaning = (
+        re.search(r"\bdo(?:ing)?\W*$", question.lower())
+        or (query.activity and query.only)
+        or (query.intent == "drone" and (query.object or events))
+    )
+    understood = not reader.words_left() and not by_meaning
+    return query, understood and query.intent != "search"
 
 
 class _Reader:
     """Takes parts out of a question, so that we can see what is left."""
 
     FILLER = frozenset(
-        "count day detected different drone here indexed kind kinds log number patrol property "
-        "raised recorded seen time times total track tracked type types video".split()
+        "count day detected different drone drone's here indexed kind kinds log number patrol "
+        "property raised recorded seen time times total track tracked type types video".split()
     )
 
     def __init__(self, question: str):

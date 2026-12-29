@@ -37,11 +37,15 @@ example questions are saved in `data/ai_answers.json`. For answers to your own o
 `GROQ_API_KEY` ([free](https://console.groq.com)). To use the detector on your own pictures, also
 install `requirements-detector.txt`.
 
+Python 3.11, 3.12 or 3.13 is best. On newer versions the search matches words instead of meaning,
+because the package behind it is not ready for them yet.
+
 The same agent works in the terminal:
 
 ```
 python -m drone_agent run                                    # watch the patrol: log and alerts
-python -m drone_agent show --object truck                    # search the frame index
+python -m drone_agent show --object truck                    # search the frame index by object
+python -m drone_agent show --hours 23:45 00:15               # or by time
 python -m drone_agent ask "What objects were in the video?"
 python -m drone_agent summary                                # the video in one sentence
 python -m drone_agent changes                                # what is new since the day before
@@ -74,7 +78,7 @@ To run the tests: `pip install pytest`, then `pytest`.
 | `dashboard/`, `app.py` | The web page and its server |
 | `config/` | Zones, limits and names, one file for each property |
 | `data/` | The two patrols and the saved AI answers |
-| `scripts/` | How the two patrols, the map and the saved answers were made |
+| `scripts/` | How the two patrols, the map and the saved answers were made, and a speed test |
 | `tests/` | What the agent must do, as readable examples |
 
 ## Credits

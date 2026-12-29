@@ -78,10 +78,13 @@ cars are gone, because they were never in one place for long.
 - **The free GPU said no.** Hugging Face lends it to each visitor for two minutes a day, so trying the
   detector could fail. Now the processor of the Space takes over. It needs about half a second for a
   picture.
-- **"Where was the drone at 09:19?" got a list of cars.** Trying 75 new questions in a visitor's own
-  words showed answers like that. Such questions now go to the search by meaning.
-- **A new version of a package broke the search** in a clean installation. The tests on GitHub caught
-  it before it reached the live demo, and the version is now fixed in the requirements.
+- **"Where was the drone at 09:19?" got a list of cars.** Trying 200 questions in a visitor's own words
+  showed answers like that. Questions about the drone are now answered from its telemetry. A question
+  that is only half understood goes to the search by meaning.
+- **Two packages broke a clean installation.** One came out in a new version, and the tests on GitHub
+  caught it before it reached the live demo. The other one is not ready for the newest Python. Both are
+  settled in the requirements now, and the tests also run on Windows and Mac. The first run on a Mac
+  found that the search returned equally close frames in another order there, which is fixed too.
 
 ## How well it works
 
@@ -118,6 +121,12 @@ The expensive step is the vision model, so the way to grow is to use it less. On
 three hours a day is 10,800 frames for each drone. At about 950 tokens a picture that would be 10
 million tokens a day. This agent asks only about what is new: 27 requests for the 805 pictures of the
 real clip.
+
+Everything else keeps up with one frame a second. The detector needs about half a second for a picture,
+even without a GPU. With the 11,000 frames of such a day in the index, taking in a frame takes 1 ms,
+finding all truck events 7 ms, and a search by meaning 9 ms
+([`measure_speed.py`](../scripts/measure_speed.py)). With 100,000 frames both searches take ten times as
+long, which is still less than 0.1 seconds.
 
 - **More drones:** one pipeline for each drone, and one queue in front of the vision model.
 - **More writing at the same time:** PostgreSQL instead of SQLite, with pgvector for the vectors. Only

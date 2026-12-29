@@ -34,6 +34,13 @@ class Patrol:
             add_detections(frames, detections)
         return SecurityAgent(self.settings, store).run(merge(telemetry, frames))
 
+    def index(self) -> Store:
+        """The index after the whole patrol. That takes less than a second."""
+        store = Store()
+        for _ in self.watch(store):
+            pass
+        return store
+
 
 PATROLS = {
     "real": Patrol(

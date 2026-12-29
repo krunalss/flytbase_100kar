@@ -26,10 +26,11 @@ from .wording import clock, count_of, day_of, join_words, names, period, times_i
 LONGEST_LIST = 8
 LONGEST_LOG = 40  # lines of the log that Groq gets
 
-INSTRUCTIONS = """You answer a question about a drone patrol in one or two plain sentences.
-Use only the facts and frames given. The alerts and the log say what matters most. Copy times
-exactly as HH:MM, and name the frames you used, like "frame 12". If the facts do not answer the
-question, say so. Do not guess what people intend."""
+INSTRUCTIONS = """You answer a question about a drone patrol in one or two plain sentences, the way
+you would say it to the owner of the property. Use only the facts and frames given. The alerts and
+the log say what matters most. Copy times exactly as HH:MM. Put the numbers of the frames that show
+it in brackets: (frame N) or (frames N and N). If the facts do not answer the question, only say
+that the patrol does not show it, without any frame. Do not guess what people intend."""
 
 
 @dataclass
@@ -117,6 +118,15 @@ class Analyst:
             text = f"{len(alerts)} alerts:\n{text}"
         return Answer(text, [id for alert in alerts for id in alert["frames"]])
 
+    def _drone(self, query: Query, question: str) -> Answer:
+        frames = self.store.frames(**query.filters)
+        if not frames:
+            return Answer(f"I found no frames{_place_and_time(query)}.")
+        frames = _pick(frames, query)
+        places = join_words([zone for zone in dict.fromkeys(it["zone"] for it in frames) if zone])
+        text = f"The drone was at the {places}, {_flight(frames)}."
+        return Answer(text, [frame["id"] for frame in frames])
+
     def _frames(self, query: Query, question: str) -> Answer:
         frames = self.store.frames(**query.filters)
         if not frames:
@@ -157,35 +167,31 @@ class Analyst:
         return Answer(f"The closest frames are:\n{_list([lines[id] for id in closest])}", closest)
 
     def _answer_with_ai(self, question: str, query: Query, frames: dict[int, str]) -> Answer:
-        facts = [collect_facts(self.store, self.settings.property_name), self._flight(), "Log:"]
+        facts = [collect_facts(self.store, self.settings.property_name)]
+        facts += [f"Drone: {_flight(self.store.frames())}", "Log:"]
         log = self.store.events(start=query.start, end=query.end, hours=query.hours)[-LONGEST_LOG:]
         for event in log:
             facts.append(f"  {_log_line(event)} (frame {event['frame_id']})")
-        content = "\n".join([*facts, "", *frames.values(), "", f"Question: {question}"])
+        some = ["", "The frames closest to the question:", *frames.values()]
+        content = "\n".join([*facts, *some, "", f"Question: {question}"])
         text = self.ai.ask(INSTRUCTIONS, content)
-        named, given = _frames_named(text), {*frames, *(event["frame_id"] for event in log)}
-        if not named <= given or not times_are_known(text, content):
+        named = _frames_named(text)
+        ends = {number for first_and_last in named for number in first_and_last}
+        given = {*frames, *(event["frame_id"] for event in log)}
+        if not ends <= given or not times_are_known(text, content):
             raise AIUnavailable("The answer mentions a frame or a time that it was not given")
-        return Answer(text, list(named), written_by="Groq")
-
-    def _flight(self) -> str:
-        """ "Drone: 2 to 40 m high, battery from 15% to 99%"."""
-        frames = self.store.frames()
-        heights = [round(it["altitude_m"]) for it in frames if it["altitude_m"] is not None]
-        charges = [round(it["battery_pct"]) for it in frames if it["battery_pct"] is not None]
-        known = []
-        if heights:
-            known.append(f"{min(heights)} to {max(heights)} m high")
-        if charges:
-            known.append(f"battery from {min(charges)}% to {max(charges)}%")
-        return f"Drone: {', '.join(known) or 'no telemetry'}"
+        evidence = [number for first, last in named for number in range(first, last + 1)]
+        return Answer(text, evidence, written_by="Groq")
 
 
-def _frames_named(text: str) -> set[int]:
-    """1, 3 and 4 for "frame 1, 09:18" and "frames 3 and 4, 22 Dec". Times and dates don't count."""
+def _frames_named(text: str) -> list[tuple[int, int]]:
+    """[(1, 1), (3, 5)] for "frame 1, 09:18" and "frames 3-5, 22 Dec".
+
+    Times and dates don't count."""
     text = re.sub(r"\(?\d+:\d\d\)?|\d+ [A-Z][a-z]{2}\b", "", text)
     lists = re.findall(r"\bframes? ((?:\d+|[ ,–-]|and)+)", text, re.IGNORECASE)
-    return {int(number) for numbers in lists for number in re.findall(r"\d+", numbers)}
+    parts = re.findall(r"(\d+)(?:[–-](\d+))?", " ".join(lists))
+    return [(int(first), int(last or first)) for first, last in parts]
 
 
 # --- wording ------------------------------------------------------------------
@@ -207,6 +213,24 @@ def _place_and_time(query: Query) -> str:
     if query.hours:
         text += f" between {query.hours[0]:%H:%M} and {query.hours[1]:%H:%M}"
     return text or " in the video"
+
+
+def _flight(frames: list[dict]) -> str:
+    """The height and the battery of the drone: "2 to 40 m high, battery at 14 to 98%"."""
+    height = _range([round(it["altitude_m"]) for it in frames if it["altitude_m"] is not None])
+    battery = _range([int(it["battery_pct"]) for it in frames if it["battery_pct"] is not None])
+    return ", ".join(
+        [
+            f"{height} m high" if height else "height not recorded",
+            f"battery at {battery}%" if battery else "battery level not recorded",
+        ]
+    )
+
+
+def _range(values: list[int]) -> str:
+    """ "2 to 40", or "8" when all are the same."""
+    ends = [min(values), max(values)] if values else []
+    return " to ".join(str(value) for value in dict.fromkeys(ends))
 
 
 def _names(items: list[dict]) -> str:

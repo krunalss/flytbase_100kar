@@ -6,17 +6,13 @@ import pytest
 from PIL import Image
 
 from drone_agent.patrols import PATROLS
-from drone_agent.store import Store
 
 PATROL = PATROLS["real"]
 
 
 @pytest.fixture(scope="module")
 def store():
-    store = Store()
-    for _ in PATROL.watch(store):
-        pass
-    return store
+    return PATROL.index()
 
 
 def labels(rows: list[dict]) -> list[str]:

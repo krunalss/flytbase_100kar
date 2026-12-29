@@ -13,7 +13,8 @@ back to matching words.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -47,32 +48,37 @@ class FrameSearch:
     def __init__(self, store: Store, embed: Embedder | None = None):
         self.store = store
         self.embed = embed
+        self.ids: list[int] = []  # the frame that each row of the matrix is about
+        self.matrix = np.empty((0, 0), np.float32)
 
     def index_new_frames(self) -> int:
         """Store a vector for every frame that has none yet. Returns how many were added."""
-        done = {frame_id for frame_id, _ in self.store.vectors()}
-        frames = [frame for frame in self.store.frames() if frame["id"] not in done]
-        if not frames or self.embed is None:
+        if self.embed is None:
             return 0
-        vectors = self.embed([frame["description"] for frame in frames])
-        for frame, vector in zip(frames, vectors):
-            self.store.add_vector(frame["id"], np.asarray(vector, np.float32).tobytes())
-        self.store.commit()
-        return len(frames)
+        new = self.store.frames_without_vector()
+        if new:
+            vectors = self.embed([description for _, description in new])
+            for (frame_id, _), vector in zip(new, vectors):
+                self.store.add_vector(frame_id, np.asarray(vector, np.float32).tobytes())
+            self.store.commit()
+        if stored := self.store.vectors():
+            self.ids = [frame_id for frame_id, _ in stored]
+            together = b"".join(vector for _, vector in stored)
+            self.matrix = np.frombuffer(together, np.float32).reshape(len(stored), -1)
+        return len(new)
 
     def find(self, text: str, limit: int = 5, **filters) -> list[dict]:
         """The frames closest in meaning, best first. Filters narrow it, such as zone="garage"."""
-        frames = {frame["id"]: frame for frame in self.store.frames(**filters)}
-        ranked = [(id, score) for id, score in self._rank(text) if id in frames]
-        return [frames[id] | {"score": score} for id, score in ranked[:limit]]
+        fits = self.store.frame_ids(**filters)
+        best = dict(islice(((id, score) for id, score in self._rank(text) if id in fits), limit))
+        frames = {frame["id"]: frame for frame in self.store.frames(ids=list(best))}
+        return [frames[id] | {"score": score} for id, score in best.items()]
 
-    def _rank(self, text: str) -> list[tuple[int, float | None]]:
-        stored = self.store.vectors() if self.embed else []
-        if not stored:
+    def _rank(self, text: str) -> Iterator[tuple[int, float | None]]:
+        if not self.ids:
             words = [w for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS]
-            return [(frame_id, None) for frame_id in self.store.rank_by_words(words)]
-        ids, blobs = zip(*stored)
-        matrix = np.frombuffer(b"".join(blobs), np.float32).reshape(len(ids), -1)
+            return ((frame_id, None) for frame_id in self.store.rank_by_words(words))
         # Every vector has length 1, so the dot product is the cosine of the angle between them.
-        scores = matrix @ np.asarray(self.embed([text])[0], np.float32)
-        return [(ids[i], float(scores[i])) for i in np.argsort(-scores, kind="stable")]
+        # The last digits differ between computers. Rounded, equal frames stay in time order.
+        scores = np.round(self.matrix @ np.asarray(self.embed([text])[0], np.float32), 4)
+        return ((self.ids[i], float(scores[i])) for i in np.argsort(-scores, kind="stable"))

@@ -18,16 +18,13 @@ from drone_agent.changes import whole_day
 from drone_agent.patrols import PATROLS
 from drone_agent.questions import Analyst
 from drone_agent.search import FrameSearch, load_embedder
-from drone_agent.store import Store
 from drone_agent.summary import summarise
 
 
 def main() -> None:
     ai = Groq(record=True)
     for patrol in PATROLS.values():
-        store = Store()
-        for _ in patrol.watch(store):
-            pass
+        store = patrol.index()
         search = FrameSearch(store, load_embedder())
         search.index_new_frames()
         analyst = Analyst(patrol.settings, store, search, ai)

@@ -39,7 +39,6 @@ from drone_agent.patrols import PATROLS
 from drone_agent.questions import Analyst
 from drone_agent.search import FrameSearch, load_embedder
 from drone_agent.snapshot import take_snapshot
-from drone_agent.store import Store
 from drone_agent.tryout import NewFrame, try_frames
 
 DASHBOARD = Path(__file__).parent / "dashboard"
@@ -67,9 +66,7 @@ class Desk:
 
     def __init__(self, name: str, ai: Groq):
         self.patrol = patrol = PATROLS[name]
-        self.store = Store()
-        for _ in patrol.watch(self.store):
-            pass
+        self.store = patrol.index()
         self.search = FrameSearch(self.store, load_embedder())
         self.search.index_new_frames()
         self.analyst = Analyst(patrol.settings, self.store, self.search, ai)

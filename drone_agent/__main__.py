@@ -1,7 +1,8 @@
 """The command line.
 
 python -m drone_agent run                          watch the patrol, print the log and alerts
-python -m drone_agent show --object truck          search the index by object, colour, zone, day
+python -m drone_agent show --object truck          search the index by object, colour or zone
+python -m drone_agent show --hours 23:45 00:15     search it by time, or with --day by day
 python -m drone_agent ask "Who was at the gate at midnight?"
 python -m drone_agent summary                      the video in one sentence
 python -m drone_agent changes                      what is new compared with the day before
@@ -10,7 +11,7 @@ python -m drone_agent changes                      what is new compared with the
 from __future__ import annotations
 
 import argparse
-from datetime import date
+from datetime import date, time
 from pathlib import Path
 
 from .ai import Groq
@@ -22,7 +23,7 @@ from .search import FrameSearch, load_embedder
 from .settings import ROOT
 from .store import Store
 from .summary import summarise
-from .wording import clock, day_of
+from .wording import count_of, day_of
 
 
 def main() -> None:
@@ -38,19 +39,18 @@ def main() -> None:
     for name in ("object", "colour", "zone", "words"):
         show.add_argument(f"--{name}")
     show.add_argument("--day", type=date.fromisoformat, help="such as 2026-12-22")
+    hours = {"nargs": 2, "type": time.fromisoformat, "metavar": ("FROM", "TO")}
+    show.add_argument("--hours", help="such as 23:45 00:15", **hours)
     commands.add_parser("ask").add_argument("question")
     commands.add_parser("summary")
     commands.add_parser("changes")
     args = parser.parse_args()
 
     patrol = PATROLS[args.patrol]
-    path = ROOT / "output" / f"{args.patrol}.db"
     if args.command == "run":
-        run(patrol, path)
+        run(patrol, ROOT / "output" / f"{args.patrol}.db")
         return
-    if not path.exists():
-        run(patrol, path, quiet=True)
-    store = Store(path)
+    store = patrol.index()
     if args.command == "show":
         show_frames(store, args)
     elif args.command == "ask":
@@ -61,13 +61,11 @@ def main() -> None:
         print(compare(store, store.days()[-1]).text)
 
 
-def run(patrol: Patrol, path: Path, quiet: bool = False) -> None:
+def run(patrol: Patrol, path: Path) -> None:
     path.parent.mkdir(exist_ok=True)
     path.unlink(missing_ok=True)
     store = Store(path)
     for result in patrol.watch(store):
-        if quiet:
-            continue
         if isinstance(result.source, Frame):
             frame = result.source
             print(f"{frame.time:%d %b %H:%M:%S}  frame {frame.id:<4} {frame.description}")
@@ -79,19 +77,18 @@ def run(patrol: Patrol, path: Path, quiet: bool = False) -> None:
             if alert.context:
                 print(f"{'':24}Memory: {alert.context}")
             print(f"{'':24}Do: {alert.recommendation}")
-    if not quiet:
-        print(f"\n{len(store.frames())} frames indexed in {path}")
+    print(f"\n{len(store.frames())} frames indexed in {path}")
 
 
 def show_frames(store: Store, args: argparse.Namespace) -> None:
-    filters = {"object": args.object, "colour": args.colour, "zone": args.zone}
+    filters = {name: getattr(args, name) for name in ("object", "colour", "zone", "words", "hours")}
     if args.day:
         filters |= whole_day(args.day)
-    frames = store.frames(words=args.words, **filters)
+    frames = store.frames(**filters)
     for frame in frames:
-        when = f"{day_of(frame['time'])} {clock(frame['time'])}"
+        when = f"{day_of(frame['time'])} {frame['time'][11:]}"
         print(f"frame {frame['id']:<4} {when}  {frame['zone']:<12} {frame['description']}")
-    print(f"{len(frames)} frames")
+    print(count_of(len(frames), "frame"))
 
 
 def ask(patrol: Patrol, store: Store, question: str) -> None:

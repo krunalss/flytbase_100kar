@@ -24,6 +24,17 @@ SPARE_WRITER = (
 VISION = "qwen/qwen3.8-27b"  # describes real video frames
 SAVED_ANSWERS = ROOT / "data" / "ai_answers.json"
 
+# The typographic characters that models like, and what is on a keyboard instead.
+SIMPLER = {
+    "\u2011": "-",  # a hyphen without a line break
+    "\u202f": " ",  # a narrow space
+    "\u200b": "",  # a space without any width
+    " \u2014 ": ", ",
+    "\u2019": "'",
+    "\u3010": " (",
+    "\u3011": ")",
+}
+
 # Little or no thinking is enough for these small jobs, and it saves the free limit.
 OPTIONS = {WRITER: {"reasoning_effort": "low"}, VISION: {"reasoning_effort": "none"}}
 
@@ -114,8 +125,6 @@ class Groq:
 
 
 def _plain(text: str) -> str:
-    """Swap the typographic characters that models like for the ones on a keyboard."""
-    simpler = {"\u2011": "-", "\u202f": " ", " \u2014 ": ", ", "\u2019": "'", "【": " (", "】": ")"}
-    for fancy, simple in simpler.items():
+    for fancy, simple in SIMPLER.items():
         text = text.replace(fancy, simple)
     return text.strip()
