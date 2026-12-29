@@ -48,6 +48,15 @@ def test_filters_narrow_the_search(store):
     assert {frame["zone"] for frame in search.find("intruder", zone="garage")} == {"garage"}
 
 
+def test_equal_frames_stay_in_time_order():
+    """Whatever the last digits are, which differ between Linux, Windows and Mac."""
+    watch = Watch().see(*(f"{hour:02}:00:00 garage | White van parked" for hour in range(24)))
+    noise = np.random.default_rng(1)
+    search = FrameSearch(watch.store, lambda it: embed(it) + noise.normal(0, 1e-7, (len(it), 4)))
+    search.index_new_frames()
+    assert [frame["id"] for frame in search.find("a van", limit=24)] == list(range(1, 25))
+
+
 def test_each_frame_is_indexed_once(store):
     search = FrameSearch(store, embed)
     assert search.index_new_frames() == 4

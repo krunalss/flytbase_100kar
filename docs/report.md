@@ -83,7 +83,8 @@ cars are gone, because they were never in one place for long.
   that is only half understood goes to the search by meaning.
 - **Two packages broke a clean installation.** One came out in a new version, and the tests on GitHub
   caught it before it reached the live demo. The other one is not ready for the newest Python. Both are
-  settled in the requirements now, and the tests also run on Windows and Mac.
+  settled in the requirements now, and the tests also run on Windows and Mac. The first run on a Mac
+  found that the search returned equally close frames in another order there, which is fixed too.
 
 ## How well it works
 

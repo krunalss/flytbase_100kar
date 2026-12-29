@@ -79,5 +79,6 @@ class FrameSearch:
             words = [w for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS]
             return ((frame_id, None) for frame_id in self.store.rank_by_words(words))
         # Every vector has length 1, so the dot product is the cosine of the angle between them.
-        scores = self.matrix @ np.asarray(self.embed([text])[0], np.float32)
+        # The last digits differ between computers. Rounded, equal frames stay in time order.
+        scores = np.round(self.matrix @ np.asarray(self.embed([text])[0], np.float32), 4)
         return ((self.ids[i], float(scores[i])) for i in np.argsort(-scores, kind="stable"))
