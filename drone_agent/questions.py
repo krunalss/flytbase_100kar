@@ -175,17 +175,23 @@ class Analyst:
         some = ["", "The frames closest to the question:", *frames.values()]
         content = "\n".join([*facts, *some, "", f"Question: {question}"])
         text = self.ai.ask(INSTRUCTIONS, content)
-        named, given = _frames_named(text), {*frames, *(event["frame_id"] for event in log)}
-        if not named <= given or not times_are_known(text, content):
+        named = _frames_named(text)
+        ends = {number for first_and_last in named for number in first_and_last}
+        given = {*frames, *(event["frame_id"] for event in log)}
+        if not ends <= given or not times_are_known(text, content):
             raise AIUnavailable("The answer mentions a frame or a time that it was not given")
-        return Answer(text, list(named), written_by="Groq")
+        evidence = [number for first, last in named for number in range(first, last + 1)]
+        return Answer(text, evidence, written_by="Groq")
 
 
-def _frames_named(text: str) -> set[int]:
-    """1, 3 and 4 for "frame 1, 09:18" and "frames 3 and 4, 22 Dec". Times and dates don't count."""
+def _frames_named(text: str) -> list[tuple[int, int]]:
+    """[(1, 1), (3, 5)] for "frame 1, 09:18" and "frames 3-5, 22 Dec".
+
+    Times and dates don't count."""
     text = re.sub(r"\(?\d+:\d\d\)?|\d+ [A-Z][a-z]{2}\b", "", text)
     lists = re.findall(r"\bframes? ((?:\d+|[ ,–-]|and)+)", text, re.IGNORECASE)
-    return {int(number) for numbers in lists for number in re.findall(r"\d+", numbers)}
+    parts = re.findall(r"(\d+)(?:[–-](\d+))?", " ".join(lists))
+    return [(int(first), int(last or first)) for first, last in parts]
 
 
 # --- wording ------------------------------------------------------------------

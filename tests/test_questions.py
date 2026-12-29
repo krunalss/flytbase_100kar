@@ -154,7 +154,7 @@ def test_groq_answers_from_the_frames_and_facts_it_is_given(analyst):
 
 def test_every_frame_that_groq_names_becomes_evidence(analyst):
     analyst.ai = FakeGroq("A white van came (frames 3, 5) and stayed (frames 6-9) until frame 10.")
-    assert analyst.ask("Was there a delivery?").frames == [3, 5, 6, 9, 10]
+    assert analyst.ask("Was there a delivery?").frames == [3, 5, 6, 7, 8, 9, 10]
 
 
 @pytest.mark.parametrize(
