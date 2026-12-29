@@ -58,7 +58,7 @@ PATROLS = {
             "Which cars are parked?",
             "What did the person in the white shirt do?",
             "Did the drone fly safely?",
-            "Where are the blue bins?",
+            "Was anyone near a door?",
         ),
     ),
     "simulated": Patrol(
