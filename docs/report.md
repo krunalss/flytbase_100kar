@@ -99,7 +99,8 @@ Ten of the twelve missed vehicles are cut off by the edge of the picture, and th
 empty. 44 of the reported sightings have no label. In each of them the person or the car is really
 there, and the label is missing. This was checked by eye.
 
-- The vision model described the 11 vehicles and the person correctly, also checked by eye.
+- The vision model described the 11 vehicles, the person and 13 whole pictures correctly, also checked
+  by eye.
 - Every rule, the memory, the search and both patrols are covered by automatic tests, which run on
   GitHub before anything reaches the live demo. They include the two examples from the assignment: the
   truck at the garage at 12:00, and the alert at midnight.
